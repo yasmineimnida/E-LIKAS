@@ -1,0 +1,53 @@
+{
+  "expo": {
+    "name": "e-Likas",
+    "slug": "e-likas",
+    "version": "1.0.0",
+    "orientation": "default",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "splash": {
+      "backgroundColor": "#0B1F3A"
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "ph.camnorte.elikas",
+      "infoPlist": {
+        "NSLocationWhenInUseUsageDescription": "e-Likas uses your real-time GPS location to compute safe AI evacuation routes avoiding active hazards.",
+        "NSLocationAlwaysAndWhenInUseUsageDescription": "e-Likas shares your live location with emergency contacts and LGU responders during active evacuations."
+      }
+    },
+    "android": {
+      "package": "ph.camnorte.elikas",
+      "adaptiveIcon": {
+        "backgroundColor": "#0B1F3A",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "permissions": [
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION",
+        "RECEIVE_BOOT_COMPLETED",
+        "VIBRATE"
+      ],
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "bundler": "metro",
+      "favicon": "./assets/favicon.png",
+      "name": "e-Likas | AI Geo-Mapping Evacuation & LGU Command",
+      "shortName": "e-Likas",
+      "themeColor": "#0B1F3A",
+      "backgroundColor": "#0B1F3A"
+    },
+    "plugins": [
+      [
+        "expo-location",
+        {
+          "locationAlwaysAndWhenInUsePermission": "Allow e-Likas to access your location for AI hazard routing and family evacuation tracking."
+        }
+      ]
+    ]
+  }
+}
