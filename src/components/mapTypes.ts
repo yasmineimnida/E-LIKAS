@@ -1,28 +1,25 @@
-import {
+import type {
   CalculatedRoute,
-  CheckInRecord,
   EvacuationCenter,
   GeoPoint,
   HazardZone,
   MapLayerVisibility,
   RoadNode,
   RoadSegment,
-  UserRole,
 } from '../types/models';
 
 export interface ELikasMapProps {
-  role: UserRole;
-  userLocation: GeoPoint;
+  userLocation: GeoPoint | null;
+  userLocationLabel?: string;
   roadNodes: RoadNode[];
   roadSegments: RoadSegment[];
   hazards: HazardZone[];
   centers: EvacuationCenter[];
   calculatedRoute: CalculatedRoute | null;
-  checkIns: CheckInRecord[];
   layers: MapLayerVisibility;
-  isOfflineMode: boolean;
+  isOffline: boolean;
+  isDemoMode: boolean;
   height?: number;
   onSelectCenter?: (centerId: string) => void;
-  onSelectRoad?: (segmentId: string) => void;
   onMapClickLocation?: (point: GeoPoint) => void;
 }

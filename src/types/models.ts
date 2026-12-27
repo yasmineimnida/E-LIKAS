@@ -1,65 +1,112 @@
-export type UserRole = 'civilian' | 'admin';
+export type DataSourceMode = 'live' | 'demo';
+
+export type DataOrigin = 'official_api' | 'verified_backend' | 'demonstration';
+
+export type VerificationStatus = 'verified' | 'unverified' | 'demonstration';
+
+export interface ProvenanceMetadata {
+  dataOrigin: DataOrigin;
+  sourceName: string;
+  sourceUrl?: string | null;
+  advisoryRef?: string | null;
+  issuedAt: string;
+  fetchedAt: string;
+  expiresAt: string | null;
+  verificationStatus: VerificationStatus;
+}
 
 export type DisasterType =
   | 'flood'
   | 'typhoon'
+  | 'storm_surge'
   | 'earthquake'
   | 'fire'
   | 'heat'
-  | 'storm_surge'
   | 'volcanic'
   | 'landslide';
 
-export type VulnerabilityFlag =
-  | 'pwd_mobility'
-  | 'pwd_visual'
-  | 'pwd_hearing'
-  | 'pregnant'
-  | 'elderly'
-  | 'chronic_illness'
-  | 'infant_care'
-  | 'needs_transport';
+export type HazardSeverity = 'advisory' | 'moderate' | 'high' | 'critical';
 
-export type EvacuationStatus =
-  | 'normal'
-  | 'preparing'
-  | 'evacuating'
-  | 'self_reported_safe'
-  | 'admin_confirmed_safe'
-  | 'needs_assistance';
+export type AlertCategory =
+  | 'typhoon'
+  | 'flood'
+  | 'earthquake'
+  | 'volcanic'
+  | 'extreme_heat'
+  | 'evacuation_advisory'
+  | 'evacuation_order'
+  | 'route_safety_warning'
+  | 'all_clear';
 
-export type ShelterStatus = 'open' | 'full' | 'closed' | 'damaged';
+export type AlertSeverity = 'info' | 'warning' | 'critical';
+
+export type ShelterOperationalStatus =
+  | 'open'
+  | 'full'
+  | 'closed'
+  | 'damaged'
+  | 'unconfirmed';
 
 export type RoadStatus =
   | 'passable'
   | 'congested'
   | 'flooded'
   | 'collapsed'
-  | 'debris_blocked';
+  | 'debris_blocked'
+  | 'unconfirmed';
 
-export type HazardSeverity = 'advisory' | 'moderate' | 'high' | 'critical';
+export type AccessibilityNeed =
+  | 'pwd_mobility'
+  | 'pwd_visual'
+  | 'pwd_hearing'
+  | 'elderly'
+  | 'pregnant'
+  | 'chronic_illness'
+  | 'mobility_assistance'
+  | 'other';
 
-export type HazardVerificationStatus =
-  | 'pending_admin'
-  | 'confirmed'
-  | 'resolved'
-  | 'dismissed';
+export interface AccessibilityPreferences {
+  largeText: boolean;
+  highContrast: boolean;
+  simplifiedNavigation: boolean;
+  largeTouchTargets: boolean;
+}
 
-export type HazardSource = 'PAGASA' | 'PHIVOLCS' | 'NDRRMC' | 'LGU_FIELD';
-
-export type AlertCategory =
-  | 'early_warning'
-  | 'evacuation_order'
-  | 'route_recalculation'
-  | 'shelter_update'
-  | 'all_clear'
-  | 'auto_threshold';
-
-export type AlertSeverity = 'info' | 'warning' | 'critical';
+export type GpsPermissionState = 'unknown' | 'granted' | 'denied' | 'unavailable';
 
 export interface GeoPoint {
   lat: number;
   lng: number;
+}
+
+export interface LocationFix extends GeoPoint {
+  accuracyMeters: number | null;
+  source: 'gps' | 'manual_reference' | 'demo_preset';
+  label?: string;
+  updatedAt: string;
+}
+
+export interface AuthSession {
+  mode: 'guest' | 'authenticated';
+  uid: string;
+  email: string | null;
+  emailVerified: boolean;
+  restoredAt: string;
+}
+
+export interface CivilianProfile {
+  uid: string;
+  isGuest: boolean;
+  fullName: string;
+  phone: string;
+  email: string;
+  homeAddress: string;
+  municipality: string;
+  barangay: string;
+  accessibilityNeeds: AccessibilityNeed[];
+  otherAccessibilityNote: string;
+  accessibilityPrefs: AccessibilityPreferences;
+  updatedAt: string;
 }
 
 export interface RoadNode {
@@ -83,29 +130,24 @@ export interface RoadSegment {
   isElevated: boolean;
   pavedForWheelchair: boolean;
   status: RoadStatus;
-  floodDepthCm: number;
-  reason?: string;
-  updatedBy: string;
-  updatedAt: string;
+  floodDepthCm: number | null;
+  conditionNote?: string;
+  provenance: ProvenanceMetadata;
 }
 
 export interface HazardZone {
   id: string;
   name: string;
   type: DisasterType;
-  source: HazardSource;
   severity: HazardSeverity;
-  verificationStatus: HazardVerificationStatus;
   center: GeoPoint;
   radiusMeters: number;
   municipality: string;
   affectedBarangays: string[];
   description: string;
-  advisoryRef: string;
-  autoThresholdTriggered: boolean;
-  confirmedBy?: string | null;
-  createdAt: string;
-  updatedAt: string;
+  precautionaryActions: string[];
+  isOfficialAdvisory: boolean;
+  provenance: ProvenanceMetadata;
 }
 
 export interface ShelterAccessibility {
@@ -127,132 +169,159 @@ export interface EvacuationCenter {
   lng: number;
   nearestNodeId: string;
   elevationMeters: number;
-  capacity: number;
-  currentOccupancy: number;
-  status: ShelterStatus;
+  /** Null when reliable real-time capacity data is unavailable. Never fabricated. */
+  capacity: number | null;
+  /** Null when reliable real-time occupancy data is unavailable. Never fabricated. */
+  currentOccupancy: number | null;
+  operationalStatus: ShelterOperationalStatus;
+  lastVerifiedAt: string | null;
   equippedFor: DisasterType[];
+  facilities: string[];
   accessibility: ShelterAccessibility;
-  contactNumber: string;
+  contactNumber: string | null;
   notes?: string;
-  updatedBy: string;
-  updatedAt: string;
+  provenance: ProvenanceMetadata;
 }
+
+export interface CivilianAlert {
+  id: string;
+  /** Stable external or feed-provided identifier used for notification deduplication. */
+  sourceAlertId?: string;
+  title: string;
+  message: string;
+  category: AlertCategory;
+  severity: AlertSeverity;
+  disasterType: DisasterType;
+  affectedArea: string;
+  municipality: string;
+  affectedBarangays: string[];
+  center?: GeoPoint | null;
+  radiusKm?: number | null;
+  recommendedAction: string;
+  isOfficialAdvisory: boolean;
+  provenance: ProvenanceMetadata;
+  read: boolean;
+}
+
+export type ContactInviteStatus =
+  | 'not_invited'
+  | 'pending'
+  | 'accepted'
+  | 'declined'
+  | 'revoked';
 
 export interface EmergencyContact {
   id: string;
   name: string;
   relationship: string;
   phone: string;
-  email?: string;
+  email: string | null;
   isAppUser: boolean;
-  inviteStatus: 'pending' | 'accepted' | 'sms_only';
-  lastNotifiedAt?: string | null;
+  inviteStatus: ContactInviteStatus;
+  /** Set ONLY by the backend after recipient independently authenticates and accepts. */
+  linkedUserUid: string | null;
+  createdAt: string;
+  updatedAt: string;
 }
 
-export interface SmsDispatchLog {
+export interface IncomingContactInvitation {
+  contactId: string;
+  ownerUid: string;
+  ownerName: string;
+  ownerEmail: string | null;
+  relationship: string;
+  inviteStatus: 'pending' | 'accepted' | 'declined' | 'revoked';
+  createdAt: string;
+}
+
+export interface SharedLocationView {
+  shareId: string;
+  ownerUid: string;
+  ownerName: string;
+  active: boolean;
+  expiresAt: string;
+  lastSharedPoint: GeoPoint | null;
+  lastSharedAt: string | null;
+  destinationName: string | null;
+}
+
+export interface LocationShareSession {
+  id: string;
+  ownerUid: string;
+  active: boolean;
+  selectedRecipientIds: string[];
+  consentConfirmedAt: string;
+  expiresAt: string;
+  revokedAt: string | null;
+  revocationPendingSync: boolean;
+  lastSharedPoint: GeoPoint | null;
+  lastSharedAt: string | null;
+  destinationName: string | null;
+}
+
+export type ShareAttemptOutcome =
+  | 'composer_opened'
+  | 'cancelled'
+  | 'unavailable_on_platform'
+  | 'pending_sync'
+  | 'confirmed_backend'
+  | 'failed';
+
+export interface ContactNotificationLog {
   id: string;
   contactId: string;
   contactName: string;
   phone: string;
-  channel: 'in_app_live' | 'sms';
-  message: string;
-  timestamp: string;
-  deliveredOfflineQueued: boolean;
+  channel: 'in_app_share' | 'sms_compose';
+  outcome: ShareAttemptOutcome;
+  summary: string;
+  createdAt: string;
 }
 
 export interface EmergencyHotline {
   id: string;
   name: string;
-  category: 'drrmo' | 'hospital' | 'fire' | 'police' | 'coast_guard' | 'national' | 'barangay';
+  category: 'national' | 'drrmo' | 'hospital' | 'fire' | 'police' | 'barangay' | 'ambulance';
   municipality: string;
   barangay?: string;
   numbers: string[];
-  radioFreq?: string;
   address?: string;
-  available24x7: boolean;
+  sourceLabel: string;
+  sourceUrl: string;
+  reviewedDate: string;
+  limits: string;
 }
 
-export interface CivilianProfile {
-  uid: string;
-  role: UserRole;
-  isGuest: boolean;
-  fullName: string;
-  phone: string;
-  municipality: string;
-  barangay: string;
-  homeAddress: string;
-  vulnerabilities: VulnerabilityFlag[];
-  accessibilityMode: boolean;
-  locationSharingEnabled: boolean;
-  gpsPermissionGranted: boolean;
-  offlineMapCachedAt: string | null;
-  lastLocation: GeoPoint & { accuracyMeters: number; updatedAt: string };
-  evacuationStatus: EvacuationStatus;
-  assignedCenterId: string | null;
-  checkedInCenterId: string | null;
-  checkedInAt: string | null;
-  adminVerifiedBy: string | null;
-  adminVerifiedAt: string | null;
-  contacts: EmergencyContact[];
-}
+export type SafetyStatus = 'safe' | 'evacuating' | 'sheltering' | 'need_help';
 
-export interface BroadcastAlert {
+export interface PersonalCheckIn {
   id: string;
-  title: string;
-  message: string;
-  category: AlertCategory;
-  severity: AlertSeverity;
-  triggerType: 'automatic' | 'manual_admin';
-  disasterType: DisasterType;
-  source: HazardSource | 'LGU_ADMIN' | 'AI_ENGINE';
-  targetMunicipalities: string[];
-  targetBarangays: string[];
-  targetCenter?: GeoPoint | null;
-  targetRadiusKm?: number | null;
-  issuedBy: string;
-  active: boolean;
-  createdAt: string;
-  read?: boolean;
-}
-
-export interface CheckInRecord {
-  id: string;
-  civilianUid: string;
-  civilianName: string;
-  phone: string;
-  municipality: string;
-  barangay: string;
+  ownerUid: string;
+  status: SafetyStatus;
   centerId: string | null;
   centerName: string | null;
-  status: EvacuationStatus;
-  vulnerabilities: VulnerabilityFlag[];
-  lat: number;
-  lng: number;
+  /** Separate explicit consent for attaching GPS coordinates to check-in. */
+  includeLocationConsent: boolean;
+  location: GeoPoint | null;
   note: string;
-  verifiedByAdminUid: string | null;
-  verifiedAt: string | null;
-  sarDispatched: boolean;
-  sarTeamAssigned: string | null;
+  notifiedContactIds: string[];
+  syncStatus: 'synced' | 'pending_sync' | 'local_only';
   createdAt: string;
   updatedAt: string;
 }
 
-export interface AgencyFeedItem {
-  id: string;
-  source: HazardSource;
-  advisoryRef: string;
-  title: string;
-  summary: string;
-  disasterType: DisasterType;
-  severity: HazardSeverity;
-  center: GeoPoint;
-  radiusMeters: number;
-  municipality: string;
-  affectedBarangays: string[];
-  exceedsAutoThreshold: boolean;
-  metricLabel: string;
-  receivedAt: string;
-  status: 'pending_review' | 'confirmed_alert' | 'escalated_evacuation' | 'dismissed';
+export interface NotificationPreferences {
+  /** Critical safety alerts cannot be disabled per product policy. */
+  criticalSafetyAlertsLocked: true;
+  typhoonAlerts: boolean;
+  floodWarnings: boolean;
+  earthquakeAlerts: boolean;
+  volcanicAdvisories: boolean;
+  extremeHeatWarnings: boolean;
+  evacuationAdvisories: boolean;
+  routeSafetyWarnings: boolean;
+  allClearAnnouncements: boolean;
+  monitoringRadiusKm: number;
 }
 
 export interface RouteStep {
@@ -262,7 +331,7 @@ export interface RouteStep {
   toLabel: string;
   distanceKm: number;
   elevationChangeM: number;
-  cautionNote?: string;
+  cautionNotes: string[];
 }
 
 export interface AlternativeShelterEvaluation {
@@ -271,37 +340,97 @@ export interface AlternativeShelterEvaluation {
   exclusionReason?: string;
   straightLineKm: number;
   routeDistanceKm?: number;
-  safetyScore?: number;
-  accessibilityMatchScore: number;
+  routeRiskLevel?: 'low' | 'moderate' | 'high' | 'unconfirmed';
+  hazardIntersectionsCount?: number;
+  accessibilityMatchPercent: number;
+  capacityStatus: 'available' | 'full' | 'unavailable';
 }
 
 export interface CalculatedRoute {
+  engineType: 'deterministic_graph_router';
   targetCenter: EvacuationCenter;
   startPoint: GeoPoint;
   startNode: RoadNode;
+  startConnectorDistanceKm: number;
+  endConnectorDistanceKm: number;
   nodeIds: string[];
   segmentIds: string[];
+  /** Mapped road-graph polyline ONLY (never draws straight lines across unmapped gaps). */
   polyline: GeoPoint[];
   steps: RouteStep[];
   totalDistanceKm: number;
   estimatedWalkMinutes: number;
   estimatedVehicleMinutes: number;
-  safetyScore: number; // 0-100
-  hazardAvoidancePercent: number;
-  avoidedHazards: string[];
-  avoidedBlockedRoads: string[];
-  aiReasoning: string[];
+  elevationGainMeters: number;
+  riskLevel: 'low' | 'moderate' | 'high' | 'unconfirmed';
+  hazardIntersectionsCount: number;
+  totalHazardPenalty: number;
+  intersectedHazardNames: string[];
+  avoidedHazardNames: string[];
+  avoidedBlockedRoadNames: string[];
+  deterministicExplanation: string[];
+  uncertaintyNotes: string[];
   disasterContext: DisasterType;
   computedOffline: boolean;
   computedAt: string;
   alternatives: AlternativeShelterEvaluation[];
 }
 
-export interface OfflineSyncItem {
+export type DeterministicRouteOutcome =
+  | { status: 'route_found'; route: CalculatedRoute }
+  | { status: 'invalid_location'; reason: string }
+  | { status: 'invalid_graph'; reason: string }
+  | { status: 'outside_coverage'; reason: string; distanceToCoverageKm: number }
+  | { status: 'no_usable_center'; reason: string; alternatives: AlternativeShelterEvaluation[] }
+  | { status: 'no_passable_route'; reason: string; alternatives: AlternativeShelterEvaluation[] };
+
+export interface RouteChangeAssessment {
+  status:
+    | 'unchanged'
+    | 'rerouted_same_destination'
+    | 'destination_changed'
+    | 'no_safe_alternative';
+  reasons: string[];
+  previousDestinationName: string;
+  newDestinationName: string | null;
+  destinationChangedExplicitly: boolean;
+  previousRoute: CalculatedRoute;
+  newRoute: CalculatedRoute | null;
+  uncertaintyWarning?: string;
+  evaluatedAt: string;
+}
+
+export interface AiHazardInterpretation {
+  mode: 'ai_backend' | 'deterministic_fallback';
+  providerLabel: string;
+  summary: string;
+  precautions: string[];
+  disclaimer: string;
+  generatedAt: string;
+}
+
+export type OfflineWriteOperationType =
+  | 'profile_update'
+  | 'check_in_create'
+  | 'check_in_update'
+  | 'contact_upsert'
+  | 'contact_delete'
+  | 'share_session_revoke'
+  | 'notification_prefs_update'
+  | 'push_token_register';
+
+export interface OfflineWriteOperation {
   id: string;
-  type: 'check_in' | 'sos' | 'location_update' | 'profile_update';
+  idempotencyKey: string;
+  ownerUid: string;
+  type: OfflineWriteOperationType;
+  payload: Record<string, unknown>;
   payloadSummary: string;
+  retryCount: number;
+  status: 'pending' | 'failed';
+  lastError?: string;
   createdAt: string;
+  updatedAt: string;
 }
 
 export interface MapLayerVisibility {
@@ -310,5 +439,4 @@ export interface MapLayerVisibility {
   roads: boolean;
   centers: boolean;
   route: boolean;
-  civilians: boolean;
 }

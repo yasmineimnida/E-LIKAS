@@ -3,30 +3,20 @@ import {
   Auth,
   createUserWithEmailAndPassword,
   getAuth,
-  signInAnonymously,
+  onAuthStateChanged,
+  reload,
+  sendEmailVerification,
   signInWithEmailAndPassword,
   signOut,
+  Unsubscribe,
   User,
 } from 'firebase/auth';
-import {
-  collection,
-  doc,
-  Firestore,
-  getFirestore,
-  onSnapshot,
-  serverTimestamp,
-  setDoc,
-  Unsubscribe,
-} from 'firebase/firestore';
-import {
-  BroadcastAlert,
-  CheckInRecord,
-  CivilianProfile,
-  EvacuationCenter,
-  HazardZone,
-  RoadSegment,
-} from '../types/models';
 
+/**
+ * Authoritative Identity Provider: Firebase Authentication (Civilian Accounts Only).
+ * All application data, consent records, invitations, location shares, and check-ins
+ * are managed by the single authoritative e-Likas Backend API (PostgreSQL + Express).
+ */
 const firebaseConfig = {
   apiKey: process.env.EXPO_PUBLIC_FIREBASE_API_KEY || '',
   authDomain: process.env.EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN || '',
@@ -45,271 +35,94 @@ export const isFirebaseConfigured = Boolean(
 
 let appInstance: FirebaseApp | null = null;
 let authInstance: Auth | null = null;
-let dbInstance: Firestore | null = null;
 
-export function getFirebaseServices(): {
-  app: FirebaseApp | null;
-  auth: Auth | null;
-  db: Firestore | null;
-  configured: boolean;
-} {
-  if (!isFirebaseConfigured) {
-    return { app: null, auth: null, db: null, configured: false };
-  }
+export function getFirebaseAuth(): Auth | null {
+  if (!isFirebaseConfigured) return null;
   if (!appInstance) {
-    appInstance =
-      getApps().length > 0 ? getApps()[0] : initializeApp(firebaseConfig);
+    appInstance = getApps().length > 0 ? getApps()[0] : initializeApp(firebaseConfig);
     authInstance = getAuth(appInstance);
-    dbInstance = getFirestore(appInstance);
   }
+  return authInstance;
+}
+
+export function subscribeFirebaseAuth(
+  callback: (user: User | null) => void
+): Unsubscribe {
+  const auth = getFirebaseAuth();
+  if (!auth) {
+    callback(null);
+    return () => {};
+  }
+  return onAuthStateChanged(auth, callback);
+}
+
+export async function signInCivilianAccount(
+  email: string,
+  password: string
+): Promise<User> {
+  const auth = getFirebaseAuth();
+  if (!auth) {
+    throw new Error(
+      'Firebase Authentication is not configured in .env. Set EXPO_PUBLIC_FIREBASE_* or continue in Guest Mode.'
+    );
+  }
+  const cred = await signInWithEmailAndPassword(auth, email.trim(), password);
+  return cred.user;
+}
+
+export async function registerCivilianAccount(
+  email: string,
+  password: string
+): Promise<User> {
+  const auth = getFirebaseAuth();
+  if (!auth) {
+    throw new Error(
+      'Firebase Authentication is not configured in .env. Set EXPO_PUBLIC_FIREBASE_* or continue in Guest Mode.'
+    );
+  }
+  const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
+  // Proactively dispatch Firebase email verification link so recipient invitations can be verified safely
+  await sendEmailVerification(cred.user).catch(() => {});
+  return cred.user;
+}
+
+export async function sendCivilianEmailVerification(): Promise<void> {
+  const auth = getFirebaseAuth();
+  if (!auth?.currentUser) {
+    throw new Error('Sign in first to send a verification email.');
+  }
+  await sendEmailVerification(auth.currentUser);
+}
+
+export async function reloadCivilianAuthUser(): Promise<{
+  uid: string;
+  email: string | null;
+  emailVerified: boolean;
+} | null> {
+  const auth = getFirebaseAuth();
+  if (!auth?.currentUser) return null;
+  await reload(auth.currentUser);
+  // Refresh ID token so backend immediately sees updated email_verified claim
+  await auth.currentUser.getIdToken(true).catch(() => null);
   return {
-    app: appInstance,
-    auth: authInstance,
-    db: dbInstance,
-    configured: true,
+    uid: auth.currentUser.uid,
+    email: auth.currentUser.email ?? null,
+    emailVerified: Boolean(auth.currentUser.emailVerified),
   };
 }
 
-export async function signInWithFirebaseEmail(
-  email: string,
-  password: string
-): Promise<User | null> {
-  const { auth } = getFirebaseServices();
-  if (!auth) return null;
-  const cred = await signInWithEmailAndPassword(auth, email, password);
-  return cred.user;
-}
-
-export async function registerWithFirebaseEmail(
-  email: string,
-  password: string
-): Promise<User | null> {
-  const { auth } = getFirebaseServices();
-  if (!auth) return null;
-  const cred = await createUserWithEmailAndPassword(auth, email, password);
-  return cred.user;
-}
-
-export async function signInGuestAnonymously(): Promise<User | null> {
-  const { auth } = getFirebaseServices();
-  if (!auth) return null;
-  const cred = await signInAnonymously(auth);
-  return cred.user;
-}
-
-export async function signOutFromFirebase(): Promise<void> {
-  const { auth } = getFirebaseServices();
+export async function signOutCivilianAccount(): Promise<void> {
+  const auth = getFirebaseAuth();
   if (!auth) return;
   await signOut(auth);
 }
 
-export async function pushProfileToFirestore(
-  profile: CivilianProfile
-): Promise<void> {
-  const { db } = getFirebaseServices();
-  if (!db) return;
+export async function getCurrentIdToken(): Promise<string | null> {
+  const auth = getFirebaseAuth();
+  if (!auth?.currentUser) return null;
   try {
-    await setDoc(
-      doc(db, 'users', profile.uid),
-      {
-        uid: profile.uid,
-        role: 'civilian',
-        isGuest: profile.isGuest,
-        fullName: profile.fullName,
-        phone: profile.phone,
-        municipality: profile.municipality,
-        barangay: profile.barangay,
-        homeAddress: profile.homeAddress,
-        vulnerabilities: profile.vulnerabilities,
-        accessibilityMode: profile.accessibilityMode,
-        locationSharingEnabled: profile.locationSharingEnabled,
-        fcmToken: null,
-        lastLocation: {
-          lat: profile.lastLocation.lat,
-          lng: profile.lastLocation.lng,
-          accuracyMeters: profile.lastLocation.accuracyMeters,
-          updatedAt: serverTimestamp(),
-        },
-        evacuationStatus:
-          profile.evacuationStatus === 'admin_confirmed_safe'
-            ? 'self_reported_safe'
-            : profile.evacuationStatus,
-        assignedCenterId: profile.assignedCenterId,
-        checkedInCenterId: profile.checkedInCenterId,
-        checkedInAt: profile.checkedInAt ? serverTimestamp() : null,
-        adminVerifiedBy: null,
-        adminVerifiedAt: null,
-        updatedAt: serverTimestamp(),
-      },
-      { merge: true }
-    );
-  } catch (err) {
-    console.warn('[e-Likas Firebase] Profile sync skipped:', err);
+    return await auth.currentUser.getIdToken();
+  } catch {
+    return null;
   }
-}
-
-export async function pushCenterToFirestore(
-  center: EvacuationCenter
-): Promise<void> {
-  const { db } = getFirebaseServices();
-  if (!db) return;
-  try {
-    await setDoc(
-      doc(db, 'evacuation_centers', center.id),
-      { ...center, updatedAt: serverTimestamp() },
-      { merge: true }
-    );
-  } catch (err) {
-    console.warn('[e-Likas Firebase] Shelter sync skipped:', err);
-  }
-}
-
-export async function pushRoadToFirestore(road: RoadSegment): Promise<void> {
-  const { db } = getFirebaseServices();
-  if (!db) return;
-  try {
-    await setDoc(
-      doc(db, 'road_segments', road.id),
-      { ...road, updatedAt: serverTimestamp() },
-      { merge: true }
-    );
-  } catch (err) {
-    console.warn('[e-Likas Firebase] Road sync skipped:', err);
-  }
-}
-
-export async function pushHazardToFirestore(hazard: HazardZone): Promise<void> {
-  const { db } = getFirebaseServices();
-  if (!db) return;
-  try {
-    await setDoc(
-      doc(db, 'hazard_zones', hazard.id),
-      { ...hazard, updatedAt: serverTimestamp() },
-      { merge: true }
-    );
-  } catch (err) {
-    console.warn('[e-Likas Firebase] Hazard sync skipped:', err);
-  }
-}
-
-export async function pushAlertToFirestore(alert: BroadcastAlert): Promise<void> {
-  const { db } = getFirebaseServices();
-  if (!db) return;
-  try {
-    await setDoc(
-      doc(db, 'alerts', alert.id),
-      { ...alert, createdAt: serverTimestamp() },
-      { merge: true }
-    );
-  } catch (err) {
-    console.warn('[e-Likas Firebase] Alert sync skipped:', err);
-  }
-}
-
-export async function pushCheckInToFirestore(
-  checkIn: CheckInRecord
-): Promise<void> {
-  const { db } = getFirebaseServices();
-  if (!db) return;
-  try {
-    await setDoc(
-      doc(db, 'check_ins', checkIn.id),
-      { ...checkIn, updatedAt: serverTimestamp() },
-      { merge: true }
-    );
-  } catch (err) {
-    console.warn('[e-Likas Firebase] Check-in sync skipped:', err);
-  }
-}
-
-export function subscribeFirestoreCollections(handlers: {
-  onCenters?: (items: EvacuationCenter[]) => void;
-  onRoads?: (items: RoadSegment[]) => void;
-  onHazards?: (items: HazardZone[]) => void;
-  onAlerts?: (items: BroadcastAlert[]) => void;
-  onCheckIns?: (items: CheckInRecord[]) => void;
-}): Unsubscribe {
-  const { db } = getFirebaseServices();
-  if (!db) return () => {};
-
-  const unsubs: Unsubscribe[] = [];
-
-  if (handlers.onCenters) {
-    unsubs.push(
-      onSnapshot(
-        collection(db, 'evacuation_centers'),
-        (snap) => {
-          if (snap.empty) return;
-          handlers.onCenters!(
-            snap.docs.map((d) => ({ ...(d.data() as EvacuationCenter), id: d.id }))
-          );
-        },
-        () => {}
-      )
-    );
-  }
-
-  if (handlers.onRoads) {
-    unsubs.push(
-      onSnapshot(
-        collection(db, 'road_segments'),
-        (snap) => {
-          if (snap.empty) return;
-          handlers.onRoads!(
-            snap.docs.map((d) => ({ ...(d.data() as RoadSegment), id: d.id }))
-          );
-        },
-        () => {}
-      )
-    );
-  }
-
-  if (handlers.onHazards) {
-    unsubs.push(
-      onSnapshot(
-        collection(db, 'hazard_zones'),
-        (snap) => {
-          if (snap.empty) return;
-          handlers.onHazards!(
-            snap.docs.map((d) => ({ ...(d.data() as HazardZone), id: d.id }))
-          );
-        },
-        () => {}
-      )
-    );
-  }
-
-  if (handlers.onAlerts) {
-    unsubs.push(
-      onSnapshot(
-        collection(db, 'alerts'),
-        (snap) => {
-          if (snap.empty) return;
-          handlers.onAlerts!(
-            snap.docs.map((d) => ({ ...(d.data() as BroadcastAlert), id: d.id }))
-          );
-        },
-        () => {}
-      )
-    );
-  }
-
-  if (handlers.onCheckIns) {
-    unsubs.push(
-      onSnapshot(
-        collection(db, 'check_ins'),
-        (snap) => {
-          if (snap.empty) return;
-          handlers.onCheckIns!(
-            snap.docs.map((d) => ({ ...(d.data() as CheckInRecord), id: d.id }))
-          );
-        },
-        () => {}
-      )
-    );
-  }
-
-  return () => {
-    unsubs.forEach((u) => u());
-  };
 }

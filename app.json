@@ -2,7 +2,8 @@
   "expo": {
     "name": "e-Likas",
     "slug": "e-likas",
-    "version": "1.0.0",
+    "scheme": "elikas",
+    "version": "2.0.0",
     "orientation": "default",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
@@ -13,8 +14,8 @@
       "supportsTablet": true,
       "bundleIdentifier": "ph.camnorte.elikas",
       "infoPlist": {
-        "NSLocationWhenInUseUsageDescription": "e-Likas uses your real-time GPS location to compute safe AI evacuation routes avoiding active hazards.",
-        "NSLocationAlwaysAndWhenInUseUsageDescription": "e-Likas shares your live location with emergency contacts and LGU responders during active evacuations."
+        "NSLocationWhenInUseUsageDescription": "e-Likas uses your device GPS while in use to display nearby hazards and calculate safe evacuation routes to verified shelters.",
+        "NSLocationAlwaysAndWhenInUseUsageDescription": "e-Likas optionally shares your live GPS only with family and emergency contacts you explicitly choose and authorize during an active evacuation."
       }
     },
     "android": {
@@ -36,16 +37,24 @@
     "web": {
       "bundler": "metro",
       "favicon": "./assets/favicon.png",
-      "name": "e-Likas | AI Geo-Mapping Evacuation & LGU Command",
+      "name": "e-Likas | Civilian Disaster Evacuation & Safety",
       "shortName": "e-Likas",
       "themeColor": "#0B1F3A",
       "backgroundColor": "#0B1F3A"
     },
     "plugins": [
+      "expo-router",
+      "expo-secure-store",
       [
         "expo-location",
         {
-          "locationAlwaysAndWhenInUsePermission": "Allow e-Likas to access your location for AI hazard routing and family evacuation tracking."
+          "locationWhenInUsePermission": "Allow e-Likas to access your GPS location to detect nearby hazards and calculate safe civilian evacuation routes."
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "color": "#0B1F3A"
         }
       ]
     ]

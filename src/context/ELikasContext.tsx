@@ -7,167 +7,343 @@ import React, {
   useRef,
   useState,
 } from 'react';
+import { AppState, Platform } from 'react-native';
+import Constants from 'expo-constants';
+import NetInfo from '@react-native-community/netinfo';
 import * as Location from 'expo-location';
+import * as Notifications from 'expo-notifications';
 import {
-  CAMARINES_NORTE_HOTLINES,
-  DEFAULT_CIVILIAN_PROFILE,
-  INITIAL_AGENCY_FEED,
-  INITIAL_ALERTS,
-  INITIAL_CHECK_INS,
-  INITIAL_EVACUATION_CENTERS,
-  INITIAL_HAZARD_ZONES,
-  INITIAL_ROAD_NODES,
-  INITIAL_ROAD_SEGMENTS,
-} from '../data/camarinesNorteData';
+  CAMARINES_NORTE_BASE_ROAD_SEGMENTS,
+  CAMARINES_NORTE_ROAD_NODES,
+  VERIFIED_CAMARINES_NORTE_HOTLINES,
+} from '../data/camarinesNorteReference';
 import {
-  calculateBestEvacuationRoute,
+  buildDemoAlerts,
+  buildDemoEvacuationCenters,
+  buildDemoHazardZones,
+  buildDemoRoadSegments,
+  createDemoInterceptingHazard,
+} from '../data/demoDataset';
+import {
+  calculateDeterministicEvacuationRoute,
+  evaluateRouteAgainstUpdates,
+  filterActiveAlerts,
+  filterActiveHazards,
   haversineDistanceKm,
-  isRouteImpactedByRoad,
-  isSegmentPassable,
 } from '../engine/aiRoutingEngine';
 import {
-  isFirebaseConfigured,
-  pushAlertToFirestore,
-  pushCenterToFirestore,
-  pushCheckInToFirestore,
-  pushHazardToFirestore,
-  pushProfileToFirestore,
-  pushRoadToFirestore,
-  signInGuestAnonymously,
-  subscribeFirestoreCollections,
-} from '../services/firebaseConfig';
-import { pullNextAgencyFeedItem } from '../services/hazardFeedService';
+  createCheckInApi,
+  deleteOwnerContactApi,
+  fetchBackendDisasterSnapshot,
+  fetchOwnerAccountBundle,
+  fetchSharedWithMeApi,
+  isBackendApiConfigured,
+  pushLiveLocationPointApi,
+  registerPushTokenApi,
+  replayCivilianOperationToBackend,
+  requestOptionalAiInterpretation,
+  respondToIncomingInvitationApi,
+  revokeLocationShareApi,
+  saveNotificationPrefsApi,
+  saveOwnerProfileApi,
+  startLocationShareApi,
+  unregisterPushTokenApi,
+  updateCheckInApi,
+  upsertOwnerContactApi,
+} from '../services/backendApiService';
 import {
-  createFamilyShareLogs,
-  sendNativeSmsIfAvailable,
-  triggerEmergencyHaptic,
+  isFirebaseConfigured,
+  registerCivilianAccount,
+  reloadCivilianAuthUser,
+  sendCivilianEmailVerification,
+  signInCivilianAccount,
+  signOutCivilianAccount,
+  subscribeFirebaseAuth,
+} from '../services/firebaseConfig';
+import {
+  buildConsentShareSmsText,
+  composeSmsToContacts,
+  requestNotificationPermissionStatus,
+  scheduleLocalSafetyNotification,
+  triggerSafetyHaptic,
 } from '../services/notificationAndSmsService';
 import {
-  loadOfflineBundle,
-  saveOfflineBundle,
+  clearScopedUserStorage,
+  enqueueDeduplicatedOperation,
+  getScopeId,
+  loadPublicDisasterCache,
+  loadSensitiveUserState,
+  purgeLegacyUnscopedBundles,
+  savePublicDisasterCache,
+  saveSensitiveUserState,
+  WEB_SENSITIVE_STORAGE_NOTICE,
 } from '../services/offlineCacheService';
-import {
-  AgencyFeedItem,
-  AlertCategory,
+import type {
+  AccessibilityNeed,
+  AccessibilityPreferences,
+  AiHazardInterpretation,
   AlertSeverity,
-  BroadcastAlert,
+  AuthSession,
   CalculatedRoute,
-  CheckInRecord,
+  CivilianAlert,
   CivilianProfile,
+  ContactNotificationLog,
+  DataSourceMode,
+  DeterministicRouteOutcome,
   DisasterType,
   EmergencyContact,
   EmergencyHotline,
   EvacuationCenter,
   GeoPoint,
+  GpsPermissionState,
   HazardZone,
+  IncomingContactInvitation,
+  LocationFix,
+  LocationShareSession,
   MapLayerVisibility,
-  OfflineSyncItem,
+  NotificationPreferences,
+  OfflineWriteOperation,
+  PersonalCheckIn,
   RoadNode,
   RoadSegment,
-  RoadStatus,
-  ShelterStatus,
-  SmsDispatchLog,
-  UserRole,
-  VulnerabilityFlag,
+  RouteChangeAssessment,
+  SafetyStatus,
+  SharedLocationView,
 } from '../types/models';
+import type { ActiveToastBanner } from '../components/CommonUI';
 
-export interface ActiveToastBanner {
-  id: string;
-  title: string;
-  message: string;
-  severity: AlertSeverity;
+const DEFAULT_ACCESSIBILITY_PREFS: AccessibilityPreferences = {
+  largeText: false,
+  highContrast: false,
+  simplifiedNavigation: false,
+  largeTouchTargets: false,
+};
+
+const DEFAULT_NOTIFICATION_PREFS: NotificationPreferences = {
+  criticalSafetyAlertsLocked: true,
+  typhoonAlerts: true,
+  floodWarnings: true,
+  earthquakeAlerts: true,
+  volcanicAdvisories: true,
+  extremeHeatWarnings: true,
+  evacuationAdvisories: true,
+  routeSafetyWarnings: true,
+  allClearAnnouncements: true,
+  monitoringRadiusKm: 10,
+};
+
+function createEmptyProfile(uid: string, isGuest: boolean, email = ''): CivilianProfile {
+  return {
+    uid,
+    isGuest,
+    fullName: isGuest ? 'Guest Civilian' : '',
+    phone: '',
+    email,
+    homeAddress: '',
+    // Never assume Guest lives in Poblacion without selecting a location
+    municipality: isGuest ? '' : 'Daet',
+    barangay: isGuest ? '' : 'Poblacion (Brgy. I–VIII)',
+    accessibilityNeeds: [],
+    otherAccessibilityNote: '',
+    accessibilityPrefs: { ...DEFAULT_ACCESSIBILITY_PREFS },
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+function resolveExpoProjectId(): string | null {
+  const extra = Constants.expoConfig?.extra as
+    | { eas?: { projectId?: string } }
+    | undefined;
+  return (
+    extra?.eas?.projectId ||
+    process.env.EXPO_PUBLIC_EAS_PROJECT_ID ||
+    null
+  );
+}
+
+function alertMatchesPreferences(
+  alert: CivilianAlert,
+  prefs: NotificationPreferences,
+  location: LocationFix | null,
+  municipality: string
+): boolean {
+  const isCritical =
+    alert.severity === 'critical' || alert.category === 'evacuation_order';
+
+  if (!isCritical) {
+    if (alert.category === 'typhoon' && !prefs.typhoonAlerts) return false;
+    if (alert.category === 'flood' && !prefs.floodWarnings) return false;
+    if (alert.category === 'earthquake' && !prefs.earthquakeAlerts) return false;
+    if (alert.category === 'volcanic' && !prefs.volcanicAdvisories) return false;
+    if (alert.category === 'extreme_heat' && !prefs.extremeHeatWarnings) return false;
+    if (alert.category === 'evacuation_advisory' && !prefs.evacuationAdvisories) return false;
+    if (alert.category === 'route_safety_warning' && !prefs.routeSafetyWarnings) return false;
+    if (alert.category === 'all_clear' && !prefs.allClearAnnouncements) return false;
+  }
+
+  if (location && alert.center) {
+    const dist = haversineDistanceKm(location, alert.center);
+    return dist <= prefs.monitoringRadiusKm + (alert.radiusKm ?? 0);
+  }
+  if (!municipality) return isCritical;
+  return (
+    alert.municipality.toLowerCase() === municipality.toLowerCase() ||
+    alert.affectedBarangays.includes('All Barangays')
+  );
 }
 
 interface ELikasContextValue {
-  // App lifecycle & role
-  hasCompletedLaunch: boolean;
-  activeRole: UserRole;
-  firebaseReady: boolean;
-  isOfflineMode: boolean;
-  offlineCachedAt: string | null;
-  syncQueue: OfflineSyncItem[];
+  isHydrated: boolean;
+  hydratedUid: string | null;
+  hasCompletedOnboarding: boolean;
+  authSession: AuthSession;
+  firebaseConfigured: boolean;
+  backendConfigured: boolean;
+  storageSecurityNotice: string;
+  storageError: string | null;
+
+  dataSourceMode: DataSourceMode;
+  deviceOnline: boolean;
+  manualOfflineMode: boolean;
+  isEffectivelyOffline: boolean;
+  liveFeedReachable: boolean;
+  lastLiveDataFetchedAt: string | null;
+  lastLiveDataError: string | null;
+  cacheSavedAt: string | null;
+  offlineWriteQueue: OfflineWriteOperation[];
+  isLoadingLiveData: boolean;
+
+  notificationPermission: 'unknown' | 'granted' | 'denied' | 'unavailable';
+  pushTokenRegistered: boolean;
   activeToast: ActiveToastBanner | null;
   dismissToast: () => void;
 
-  // Core GIS & Domain data
+  gpsPermission: GpsPermissionState;
+  currentLocation: LocationFix | null;
+  isLiveGpsWatchActive: boolean;
+
   profile: CivilianProfile;
+  contacts: EmergencyContact[];
+  incomingInvitations: IncomingContactInvitation[];
+  shareSession: LocationShareSession | null;
+  sharedWithMe: SharedLocationView[];
+  contactLogs: ContactNotificationLog[];
+  checkIns: PersonalCheckIn[];
+  notificationPrefs: NotificationPreferences;
+  hotlines: EmergencyHotline[];
+
   roadNodes: RoadNode[];
   roadSegments: RoadSegment[];
   hazards: HazardZone[];
   centers: EvacuationCenter[];
-  alerts: BroadcastAlert[];
-  agencyFeed: AgencyFeedItem[];
-  checkIns: CheckInRecord[];
-  hotlines: EmergencyHotline[];
-  smsLogs: SmsDispatchLog[];
-
-  // AI Geo-Mapping state
+  alerts: CivilianAlert[];
   activeDisasterType: DisasterType;
-  setActiveDisasterType: (type: DisasterType) => void;
   preferredCenterId: string | null;
-  setPreferredCenterId: (id: string | null) => void;
-  calculatedRoute: CalculatedRoute | null;
-  lastRecalculationReason: string | null;
+  routeOutcome: DeterministicRouteOutcome;
+  activeRoute: CalculatedRoute | null;
+  routeChangeAssessment: RouteChangeAssessment | null;
+  aiInterpretation: AiHazardInterpretation | null;
+  isLoadingAi: boolean;
   mapLayers: MapLayerVisibility;
-  toggleMapLayer: (layer: keyof MapLayerVisibility) => void;
 
-  // Launch / Onboarding / Role Actions
-  completeOnboarding: (data: {
+  continueAsGuest: (startInDemoMode?: boolean) => Promise<void>;
+  signInWithEmail: (email: string, password: string) => Promise<void>;
+  registerCivilian: (params: {
+    email: string;
+    password: string;
     fullName: string;
     phone: string;
+    homeAddress: string;
     municipality: string;
     barangay: string;
-    homeAddress: string;
-    vulnerabilities: VulnerabilityFlag[];
-    contacts: EmergencyContact[];
-    accessibilityMode: boolean;
-    gpsGranted: boolean;
+    accessibilityNeeds: AccessibilityNeed[];
+    otherAccessibilityNote: string;
   }) => Promise<void>;
-  startEmergencyGuestBypass: () => Promise<void>;
-  enterAdminPortal: (adminName?: string) => void;
-  switchRole: (role: UserRole) => void;
-  reopenOnboarding: () => void;
+  sendVerificationEmail: () => Promise<void>;
+  refreshEmailVerification: () => Promise<void>;
+  signOutUser: () => Promise<void>;
+  markOnboardingDone: () => void;
 
-  // Civilian Actions
-  requestLiveGps: () => Promise<boolean>;
-  setSimulatedLocation: (point: GeoPoint, barangay?: string, municipality?: string) => void;
-  toggleOfflineMode: () => void;
-  refreshOfflineCache: () => Promise<void>;
-  toggleAccessibilityMode: () => void;
-  updateVulnerabilities: (flags: VulnerabilityFlag[]) => void;
-  addEmergencyContact: (contact: Omit<EmergencyContact, 'id'>) => void;
-  removeEmergencyContact: (contactId: string) => void;
-  toggleLocationSharing: () => void;
-  broadcastLocationToFamily: (statusOverride?: string) => Promise<void>;
-  markCivilianSafe: (centerId?: string | null, note?: string) => void;
-  sendSosNeedAssistance: (note: string) => void;
+  setDataSourceMode: (mode: DataSourceMode) => void;
+  refreshLiveDisasterData: () => Promise<void>;
+  toggleManualOfflineMode: () => void;
+  downloadOfflineCacheNow: () => Promise<void>;
+  flushOfflineWriteQueue: () => Promise<void>;
+  clearCurrentUserCache: () => Promise<void>;
+
+  requestDeviceGps: () => Promise<GpsPermissionState>;
+  setManualReferenceLocation: (point: GeoPoint, label: string) => void;
+  clearLocationFix: () => void;
+  setActiveDisasterType: (type: DisasterType) => void;
+  setPreferredCenterId: (centerId: string | null) => void;
+  toggleMapLayer: (layer: keyof MapLayerVisibility) => void;
+  refreshAiInterpretation: () => Promise<void>;
+  acknowledgeRouteChange: () => void;
+  simulateDemoRouteHazard: () => void;
+
+  updateCivilianProfile: (
+    updates: Partial<
+      Pick<
+        CivilianProfile,
+        | 'fullName'
+        | 'phone'
+        | 'homeAddress'
+        | 'municipality'
+        | 'barangay'
+        | 'accessibilityNeeds'
+        | 'otherAccessibilityNote'
+        | 'accessibilityPrefs'
+      >
+    >
+  ) => Promise<void>;
+  updateNotificationPrefs: (
+    updates: Partial<Omit<NotificationPreferences, 'criticalSafetyAlertsLocked'>>
+  ) => Promise<void>;
+  requestNotificationPermissions: () => Promise<void>;
   markAlertRead: (alertId: string) => void;
 
-  // Admin Actions
-  pullLiveAgencyUpdate: () => void;
-  confirmFeedItemAsAlert: (feedId: string, escalateToEvacuationOrder: boolean) => void;
-  dismissFeedItem: (feedId: string) => void;
-  updateRoadStatus: (
-    segmentId: string,
-    status: RoadStatus,
-    reason?: string,
-    floodDepthCm?: number
-  ) => void;
-  updateShelterProfile: (
-    centerId: string,
-    updates: Partial<Pick<EvacuationCenter, 'status' | 'currentOccupancy' | 'capacity' | 'notes'>>
-  ) => void;
-  issueManualBroadcast: (params: {
-    title: string;
-    message: string;
-    category: AlertCategory;
-    severity: AlertSeverity;
-    disasterType: DisasterType;
-    targetMunicipalities: string[];
-    targetBarangays: string[];
-  }) => void;
-  adminConfirmSafeArrival: (checkInId: string, centerId?: string) => void;
-  adminDispatchSar: (checkInId: string, teamName: string) => void;
+  addEmergencyContact: (params: {
+    name: string;
+    relationship: string;
+    phone: string;
+    email?: string;
+    isAppUser: boolean;
+  }) => Promise<void>;
+  removeEmergencyContact: (contactId: string) => Promise<void>;
+  respondToIncomingInvitation: (
+    contactId: string,
+    decision: 'accepted' | 'declined'
+  ) => Promise<void>;
+  refreshSharedWithMe: () => Promise<void>;
+  startConsentLocationShare: (params: {
+    selectedRecipientIds: string[];
+    durationHours: number;
+    consentConfirmed: boolean;
+  }) => Promise<void>;
+  stopAndRevokeLocationShare: () => Promise<void>;
+  composeSmsLocationUpdate: (params: {
+    recipientIds: string[];
+    statusLabel: string;
+    includeCoordinates: boolean;
+    note?: string;
+  }) => Promise<void>;
+
+  submitPersonalCheckIn: (params: {
+    status: SafetyStatus;
+    centerId: string | null;
+    includeLocationConsent: boolean;
+    note: string;
+    notifyContactIds: string[];
+    composeSmsForContacts: boolean;
+  }) => Promise<PersonalCheckIn>;
+  updatePersonalCheckIn: (
+    checkInId: string,
+    updates: {
+      status?: SafetyStatus;
+      note?: string;
+      includeLocationConsent?: boolean;
+    }
+  ) => Promise<void>;
 }
 
 const ELikasContext = createContext<ELikasContextValue | undefined>(undefined);
@@ -175,1196 +351,1992 @@ const ELikasContext = createContext<ELikasContextValue | undefined>(undefined);
 export const ELikasProvider: React.FC<{ children: React.ReactNode }> = ({
   children,
 }) => {
-  const [hasCompletedLaunch, setHasCompletedLaunch] = useState(false);
-  const [activeRole, setActiveRole] = useState<UserRole>('civilian');
-  const [isOfflineMode, setIsOfflineMode] = useState(false);
-  const [offlineCachedAt, setOfflineCachedAt] = useState<string | null>(
-    new Date().toISOString()
-  );
-  const [syncQueue, setSyncQueue] = useState<OfflineSyncItem[]>([]);
+  const [hydratedUid, setHydratedUid] = useState<string | null>(null);
+  const [hasCompletedOnboarding, setHasCompletedOnboarding] = useState(false);
+  const [authSession, setAuthSession] = useState<AuthSession>({
+    mode: 'guest',
+    uid: 'guest',
+    email: null,
+    emailVerified: false,
+    restoredAt: new Date().toISOString(),
+  });
+  const [storageError, setStorageError] = useState<string | null>(null);
+
+  const [dataSourceMode, setDataSourceModeState] = useState<DataSourceMode>('live');
+  const [deviceOnline, setDeviceOnline] = useState<boolean>(() => {
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      return window.navigator.onLine;
+    }
+    return true;
+  });
+  const [manualOfflineMode, setManualOfflineMode] = useState(false);
+  const isEffectivelyOffline = !deviceOnline || manualOfflineMode;
+
+  const [liveFeedReachable, setLiveFeedReachable] = useState(false);
+  const [lastLiveDataFetchedAt, setLastLiveDataFetchedAt] = useState<string | null>(null);
+  const [lastLiveDataError, setLastLiveDataError] = useState<string | null>(null);
+  const [cacheSavedAt, setCacheSavedAt] = useState<string | null>(null);
+  const [isLoadingLiveData, setIsLoadingLiveData] = useState(false);
+
+  const [notificationPermission, setNotificationPermission] = useState<
+    'unknown' | 'granted' | 'denied' | 'unavailable'
+  >('unknown');
+  const [pushTokenRegistered, setPushTokenRegistered] = useState(false);
+  const registeredPushTokenRef = useRef<string | null>(null);
   const [activeToast, setActiveToast] = useState<ActiveToastBanner | null>(null);
 
-  const [profile, setProfile] = useState<CivilianProfile>(DEFAULT_CIVILIAN_PROFILE);
-  const [roadNodes] = useState<RoadNode[]>(INITIAL_ROAD_NODES);
-  const [roadSegments, setRoadSegments] = useState<RoadSegment[]>(
-    INITIAL_ROAD_SEGMENTS
+  const [gpsPermission, setGpsPermission] = useState<GpsPermissionState>('unknown');
+  const [currentLocation, setCurrentLocation] = useState<LocationFix | null>(null);
+  const [isLiveGpsWatchActive, setIsLiveGpsWatchActive] = useState(false);
+
+  const [profile, setProfile] = useState<CivilianProfile>(() =>
+    createEmptyProfile('guest', true)
   );
-  const [hazards, setHazards] = useState<HazardZone[]>(INITIAL_HAZARD_ZONES);
-  const [centers, setCenters] = useState<EvacuationCenter[]>(
-    INITIAL_EVACUATION_CENTERS
+  const [contacts, setContacts] = useState<EmergencyContact[]>([]);
+  const [incomingInvitations, setIncomingInvitations] = useState<
+    IncomingContactInvitation[]
+  >([]);
+  const [shareSession, setShareSession] = useState<LocationShareSession | null>(null);
+  const [sharedWithMe, setSharedWithMe] = useState<SharedLocationView[]>([]);
+  const [contactLogs, setContactLogs] = useState<ContactNotificationLog[]>([]);
+  const [checkIns, setCheckIns] = useState<PersonalCheckIn[]>([]);
+  const [notificationPrefs, setNotificationPrefs] = useState<NotificationPreferences>(
+    DEFAULT_NOTIFICATION_PREFS
   );
-  const [alerts, setAlerts] = useState<BroadcastAlert[]>(INITIAL_ALERTS);
-  const [agencyFeed, setAgencyFeed] =
-    useState<AgencyFeedItem[]>(INITIAL_AGENCY_FEED);
-  const [checkIns, setCheckIns] = useState<CheckInRecord[]>(INITIAL_CHECK_INS);
-  const [smsLogs, setSmsLogs] = useState<SmsDispatchLog[]>(() =>
-    createFamilyShareLogs({
-      contacts: DEFAULT_CIVILIAN_PROFILE.contacts,
-      civilianName: DEFAULT_CIVILIAN_PROFILE.fullName,
-      statusLabel: 'Evacuating (Auto-Activated by Evacuation Order)',
-      location: DEFAULT_CIVILIAN_PROFILE.lastLocation,
-      targetCenterName: 'Camarines Norte Agro-Sports Center',
-      etaMinutes: 28,
-      isOffline: false,
-    })
+  const [offlineWriteQueue, setOfflineWriteQueue] = useState<OfflineWriteOperation[]>([]);
+  const [notifiedAlertIds, setNotifiedAlertIds] = useState<string[]>([]);
+
+  const [roadNodes] = useState<RoadNode[]>(CAMARINES_NORTE_ROAD_NODES);
+  const [liveRoads, setLiveRoads] = useState<RoadSegment[]>(
+    CAMARINES_NORTE_BASE_ROAD_SEGMENTS
+  );
+  const [liveHazards, setLiveHazards] = useState<HazardZone[]>([]);
+  const [liveCenters, setLiveCenters] = useState<EvacuationCenter[]>([]);
+  const [liveAlerts, setLiveAlerts] = useState<CivilianAlert[]>([]);
+
+  // Evergreen demonstration fixtures (re-minted relative to current clock without modifying official live timestamps)
+  const [demoRoads, setDemoRoads] = useState<RoadSegment[]>(() =>
+    buildDemoRoadSegments(CAMARINES_NORTE_BASE_ROAD_SEGMENTS)
+  );
+  const [demoHazards, setDemoHazards] = useState<HazardZone[]>(() =>
+    buildDemoHazardZones()
+  );
+  const [demoCenters, setDemoCenters] = useState<EvacuationCenter[]>(() =>
+    buildDemoEvacuationCenters()
+  );
+  const [demoAlerts, setDemoAlerts] = useState<CivilianAlert[]>(() =>
+    buildDemoAlerts()
   );
 
-  const [activeDisasterType, setActiveDisasterType] =
-    useState<DisasterType>('flood');
+  const [activeDisasterType, setActiveDisasterType] = useState<DisasterType>('flood');
   const [preferredCenterId, setPreferredCenterId] = useState<string | null>(null);
-  const [lastRecalculationReason, setLastRecalculationReason] = useState<
-    string | null
-  >(null);
+  const [routeChangeAssessment, setRouteChangeAssessment] =
+    useState<RouteChangeAssessment | null>(null);
+  const [aiInterpretation, setAiInterpretation] =
+    useState<AiHazardInterpretation | null>(null);
+  const [isLoadingAi, setIsLoadingAi] = useState(false);
   const [mapLayers, setMapLayers] = useState<MapLayerVisibility>({
     hazards: true,
     terrain: true,
     roads: true,
     centers: true,
     route: true,
-    civilians: true,
   });
+
+  const [clockMs, setClockMs] = useState<number>(() => Date.now());
+  useEffect(() => {
+    const id = setInterval(() => {
+      const now = Date.now();
+      setClockMs(now);
+    }, 30_000);
+    return () => clearInterval(id);
+  }, []);
+
+  // Keep demonstration records evergreen if app stays open for hours without touching live data
+  useEffect(() => {
+    if (dataSourceMode !== 'demo') return;
+    const id = setInterval(() => {
+      const now = Date.now();
+      setDemoCenters(buildDemoEvacuationCenters(now));
+      setDemoRoads((prev) =>
+        prev.map((seg) => ({
+          ...seg,
+          provenance: {
+            ...seg.provenance,
+            fetchedAt: new Date(now - 60_000).toISOString(),
+            expiresAt: new Date(now + 24 * 3600 * 1000).toISOString(),
+          },
+        }))
+      );
+    }, 60 * 60 * 1000);
+    return () => clearInterval(id);
+  }, [dataSourceMode]);
+
+  const previousRouteRef = useRef<CalculatedRoute | null>(null);
+  const gpsWatchSubRef = useRef<Location.LocationSubscription | null>(null);
+  const activeUidRef = useRef<string>(authSession.uid);
+  const deviceOnlineRef = useRef<boolean>(deviceOnline);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    activeUidRef.current = authSession.uid;
+  }, [authSession.uid]);
+
+  useEffect(() => {
+    deviceOnlineRef.current = deviceOnline;
+  }, [deviceOnline]);
+
+  const isHydrated = hydratedUid === authSession.uid;
+  const scopeId = getScopeId(authSession.uid, authSession.mode === 'guest');
+
+  const dismissToast = useCallback(() => {
+    if (toastTimerRef.current) {
+      clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = null;
+    }
+    setActiveToast(null);
+  }, []);
 
   const showToast = useCallback(
     (title: string, message: string, severity: AlertSeverity = 'info') => {
-      const id = `toast_${Date.now()}`;
-      setActiveToast({ id, title, message, severity });
-      triggerEmergencyHaptic(severity);
+      if (toastTimerRef.current) {
+        clearTimeout(toastTimerRef.current);
+        toastTimerRef.current = null;
+      }
+      setActiveToast({ id: `t_${Date.now()}`, title, message, severity });
+      triggerSafetyHaptic(severity);
+      if (severity !== 'critical') {
+        toastTimerRef.current = setTimeout(() => {
+          setActiveToast(null);
+          toastTimerRef.current = null;
+        }, 4500);
+      }
     },
     []
   );
 
-  const dismissToast = useCallback(() => setActiveToast(null), []);
-
-  // Load persisted offline cache on startup
   useEffect(() => {
-    let mounted = true;
-    (async () => {
-      const bundle = await loadOfflineBundle();
-      if (!mounted || !bundle) return;
-      setOfflineCachedAt(bundle.cachedAt);
-    })();
     return () => {
-      mounted = false;
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     };
   }, []);
 
-  // Subscribe to Firebase Firestore live collections when Firebase is configured & online
+  const stopGpsWatch = useCallback(() => {
+    if (gpsWatchSubRef.current) {
+      gpsWatchSubRef.current.remove();
+      gpsWatchSubRef.current = null;
+    }
+    setIsLiveGpsWatchActive(false);
+  }, []);
+
+  const resetTransientAccountState = useCallback(() => {
+    stopGpsWatch();
+    previousRouteRef.current = null;
+    registeredPushTokenRef.current = null;
+    setCurrentLocation(null);
+    setPreferredCenterId(null);
+    setRouteChangeAssessment(null);
+    setAiInterpretation(null);
+    setShareSession(null);
+    setSharedWithMe([]);
+    setIncomingInvitations([]);
+    setContacts([]);
+    setCheckIns([]);
+    setContactLogs([]);
+    setOfflineWriteQueue([]);
+    setPushTokenRegistered(false);
+  }, [stopGpsWatch]);
+
+  // 1. Real connectivity monitoring
+  const prevOnlineRef = useRef<boolean>(deviceOnline);
   useEffect(() => {
-    if (!isFirebaseConfigured || isOfflineMode) return;
-    const unsub = subscribeFirestoreCollections({
-      onCenters: (items) => setCenters(items),
-      onRoads: (items) => setRoadSegments(items),
-      onHazards: (items) => setHazards(items),
-      onAlerts: (items) => setAlerts(items),
-      onCheckIns: (items) => setCheckIns(items),
+    const unsubscribeNet = NetInfo.addEventListener((state) => {
+      const connected = Boolean(state.isConnected && state.isInternetReachable !== false);
+      setDeviceOnline(connected);
+    });
+
+    let cleanupWeb: (() => void) | undefined;
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      const onOnline = () => setDeviceOnline(true);
+      const onOffline = () => setDeviceOnline(false);
+      window.addEventListener('online', onOnline);
+      window.addEventListener('offline', onOffline);
+      cleanupWeb = () => {
+        window.removeEventListener('online', onOnline);
+        window.removeEventListener('offline', onOffline);
+      };
+    }
+
+    return () => {
+      unsubscribeNet();
+      cleanupWeb?.();
+    };
+  }, []);
+
+  // 2. Restore Firebase Auth session
+  useEffect(() => {
+    const unsub = subscribeFirebaseAuth((user) => {
+      const nextUid = user ? user.uid : 'guest';
+      if (nextUid !== activeUidRef.current) {
+        resetTransientAccountState();
+      }
+      if (user) {
+        setAuthSession({
+          mode: 'authenticated',
+          uid: user.uid,
+          email: user.email ?? null,
+          emailVerified: Boolean(user.emailVerified),
+          restoredAt: new Date().toISOString(),
+        });
+      } else {
+        setAuthSession({
+          mode: 'guest',
+          uid: 'guest',
+          email: null,
+          emailVerified: false,
+          restoredAt: new Date().toISOString(),
+        });
+      }
     });
     return () => unsub();
-  }, [isOfflineMode]);
+  }, [resetTransientAccountState]);
 
-  // Core AI Geo-Mapping calculation (runs live on-device — works online & offline!)
-  const calculatedRoute = useMemo<CalculatedRoute | null>(() => {
-    return calculateBestEvacuationRoute({
-      userLocation: profile.lastLocation,
+  // 3. Hydrate scoped storage strictly guarded by active UID
+  useEffect(() => {
+    const targetUid = authSession.uid;
+    const targetMode = authSession.mode;
+    const targetEmail = authSession.email;
+    const targetScope = getScopeId(targetUid, targetMode === 'guest');
+    let cancelled = false;
+
+    (async () => {
+      await purgeLegacyUnscopedBundles();
+      if (cancelled || activeUidRef.current !== targetUid) return;
+
+      const publicCache = await loadPublicDisasterCache(targetScope);
+      let sensitiveState = null;
+      let readErr: string | null = null;
+      try {
+        sensitiveState = await loadSensitiveUserState(targetScope, targetUid);
+      } catch (err) {
+        readErr =
+          err instanceof Error
+            ? `Secure storage read failed (${err.message}). Sensitive data kept in memory only.`
+            : 'Secure storage unavailable. Sensitive data kept in memory only.';
+      }
+
+      if (cancelled || activeUidRef.current !== targetUid) return;
+      setStorageError(readErr);
+
+      if (publicCache) {
+        setDataSourceModeState(publicCache.dataSourceMode);
+        setHasCompletedOnboarding(publicCache.hasCompletedOnboarding);
+        if (publicCache.dataSourceMode === 'live') {
+          setLiveHazards(publicCache.hazards);
+          setLiveCenters(publicCache.centers);
+          setLiveRoads(publicCache.roads);
+          setLiveAlerts(publicCache.alerts);
+        } else {
+          // Re-mint fresh evergreen demo timestamps on restart without touching official live timestamps
+          const now = Date.now();
+          setDemoHazards(buildDemoHazardZones(now));
+          setDemoCenters(buildDemoEvacuationCenters(now));
+          setDemoRoads(buildDemoRoadSegments(CAMARINES_NORTE_BASE_ROAD_SEGMENTS, now));
+          setDemoAlerts(buildDemoAlerts(now));
+        }
+        setNotifiedAlertIds(publicCache.notifiedAlertIds || []);
+        setLastLiveDataFetchedAt(publicCache.lastLiveDataFetchedAt);
+        setCacheSavedAt(publicCache.cachedAt);
+      } else {
+        setHasCompletedOnboarding(targetMode === 'authenticated');
+        setCacheSavedAt(null);
+      }
+
+      if (sensitiveState) {
+        setProfile(sensitiveState.profile);
+        setContacts(sensitiveState.contacts);
+        setShareSession(sensitiveState.shareSession);
+        setCheckIns(sensitiveState.checkIns);
+        setContactLogs(sensitiveState.contactLogs);
+        setNotificationPrefs({
+          ...DEFAULT_NOTIFICATION_PREFS,
+          ...sensitiveState.notificationPrefs,
+          criticalSafetyAlertsLocked: true,
+        });
+        setCurrentLocation(sensitiveState.lastLocation);
+        setOfflineWriteQueue(sensitiveState.offlineWriteQueue);
+        if (sensitiveState.lastRoute) {
+          previousRouteRef.current = sensitiveState.lastRoute;
+        }
+      } else {
+        setProfile(createEmptyProfile(targetUid, targetMode === 'guest', targetEmail ?? ''));
+        setContacts([]);
+        setShareSession(null);
+        setCheckIns([]);
+        setContactLogs([]);
+        setNotificationPrefs(DEFAULT_NOTIFICATION_PREFS);
+        setCurrentLocation(null);
+        setOfflineWriteQueue([]);
+      }
+
+      if (
+        targetMode === 'authenticated' &&
+        isBackendApiConfigured &&
+        deviceOnlineRef.current
+      ) {
+        try {
+          const cloud = await fetchOwnerAccountBundle();
+          if (cancelled || activeUidRef.current !== targetUid) return;
+          if (cloud.profile) {
+            setProfile((prev) => ({
+              ...prev,
+              ...cloud.profile,
+              uid: targetUid,
+              isGuest: false,
+            }));
+            setHasCompletedOnboarding(true);
+          }
+          setContacts(cloud.contacts);
+          setIncomingInvitations(cloud.incomingInvitations);
+          setShareSession(cloud.activeShareSession);
+          setSharedWithMe(cloud.sharedWithMe);
+          setCheckIns(cloud.checkIns);
+          if (cloud.notificationPrefs) {
+            setNotificationPrefs({
+              ...DEFAULT_NOTIFICATION_PREFS,
+              ...cloud.notificationPrefs,
+              criticalSafetyAlertsLocked: true,
+            });
+          }
+        } catch {
+          // Remain cleanly on locally hydrated state when backend unreachable
+        }
+      }
+
+      if (!cancelled && activeUidRef.current === targetUid) {
+        setHydratedUid(targetUid);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [authSession.uid, authSession.mode, authSession.email]);
+
+  const roadSegments = dataSourceMode === 'demo' ? demoRoads : liveRoads;
+  const rawHazards = dataSourceMode === 'demo' ? demoHazards : liveHazards;
+  const centers = dataSourceMode === 'demo' ? demoCenters : liveCenters;
+  const rawAlerts = dataSourceMode === 'demo' ? demoAlerts : liveAlerts;
+
+  const hazards = useMemo(
+    () => filterActiveHazards(rawHazards, clockMs),
+    [rawHazards, clockMs]
+  );
+  const alerts = useMemo(
+    () => filterActiveAlerts(rawAlerts, clockMs),
+    [rawAlerts, clockMs]
+  );
+
+  const routeOutcome = useMemo<DeterministicRouteOutcome>(() => {
+    return calculateDeterministicEvacuationRoute({
+      userLocation: currentLocation,
       disasterType: activeDisasterType,
-      vulnerabilities: profile.vulnerabilities,
+      accessibilityNeeds: profile.accessibilityNeeds,
       nodes: roadNodes,
       segments: roadSegments,
       hazards,
       centers,
       preferredCenterId,
-      isOffline: isOfflineMode,
+      isOffline: isEffectivelyOffline,
+      nowMs: clockMs,
     });
   }, [
-    profile.lastLocation,
-    profile.vulnerabilities,
+    currentLocation,
     activeDisasterType,
+    profile.accessibilityNeeds,
     roadNodes,
     roadSegments,
     hazards,
     centers,
     preferredCenterId,
-    isOfflineMode,
+    isEffectivelyOffline,
+    clockMs,
   ]);
 
-  const routeRef = useRef<CalculatedRoute | null>(calculatedRoute);
-  routeRef.current = calculatedRoute;
+  const activeRoute = routeOutcome.status === 'route_found' ? routeOutcome.route : null;
 
-  // Automatically persist local offline bundle whenever core data updates while online
+  // Monitor previous active path against updated hazards & roads using the SAME clockMs
   useEffect(() => {
-    if (isOfflineMode) return;
+    const prev = previousRouteRef.current;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    if (prev && currentLocation) {
+      const assessment = evaluateRouteAgainstUpdates(prev, {
+        userLocation: currentLocation,
+        disasterType: activeDisasterType,
+        accessibilityNeeds: profile.accessibilityNeeds,
+        nodes: roadNodes,
+        segments: roadSegments,
+        hazards,
+        centers,
+        isOffline: isEffectivelyOffline,
+        nowMs: clockMs,
+      });
+      if (assessment.status !== 'unchanged') {
+        timer = setTimeout(() => {
+          setRouteChangeAssessment(assessment);
+          showToast(
+            assessment.status === 'no_safe_alternative'
+              ? 'Route Unsafe'
+              : assessment.destinationChangedExplicitly
+              ? 'Destination Updated'
+              : 'Route Recalculated',
+            assessment.reasons[0] || 'Your previous route was flagged.',
+            'critical'
+          );
+        }, 0);
+      }
+    }
+    if (activeRoute) {
+      previousRouteRef.current = activeRoute;
+    }
+    return () => {
+      if (timer) clearTimeout(timer);
+    };
+  }, [
+    hazards,
+    roadSegments,
+    centers,
+    activeDisasterType,
+    currentLocation,
+    profile.accessibilityNeeds,
+    roadNodes,
+    isEffectivelyOffline,
+    clockMs,
+    activeRoute,
+    showToast,
+  ]);
+
+  // Persist non-sensitive public disaster cache ONLY after hydration matches active UID
+  useEffect(() => {
+    if (!isHydrated || hydratedUid !== authSession.uid) return;
+    let cancelled = false;
     const now = new Date().toISOString();
-    setOfflineCachedAt(now);
-    saveOfflineBundle({
-      profile,
-      hazards,
+    savePublicDisasterCache({
+      scopeId,
+      dataSourceMode,
+      hasCompletedOnboarding,
+      hazards: rawHazards,
       centers,
       roads: roadSegments,
-      alerts,
-      checkIns,
-      lastRoute: calculatedRoute,
-      smsLogs,
-      syncQueue,
+      alerts: rawAlerts,
+      notifiedAlertIds: notifiedAlertIds.slice(-200),
+      lastLiveDataFetchedAt,
       cachedAt: now,
-    });
+    })
+      .then(() => {
+        if (!cancelled) setCacheSavedAt(now);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
   }, [
-    isOfflineMode,
-    profile,
-    hazards,
+    isHydrated,
+    hydratedUid,
+    authSession.uid,
+    scopeId,
+    dataSourceMode,
+    hasCompletedOnboarding,
+    rawHazards,
     centers,
     roadSegments,
-    alerts,
-    checkIns,
-    calculatedRoute,
-    smsLogs,
-    syncQueue,
+    rawAlerts,
+    notifiedAlertIds,
+    lastLiveDataFetchedAt,
   ]);
+
+  // Persist sensitive user state strictly via SecureStore (native) or memory-only (web)
+  useEffect(() => {
+    if (!isHydrated || hydratedUid !== authSession.uid) return;
+    const now = new Date().toISOString();
+    saveSensitiveUserState({
+      scopeId,
+      ownerUid: authSession.uid,
+      profile,
+      contacts,
+      shareSession,
+      checkIns,
+      contactLogs,
+      notificationPrefs,
+      lastLocation: currentLocation,
+      lastRoute: activeRoute,
+      offlineWriteQueue,
+      savedAt: now,
+    }).catch((err) => {
+      setStorageError(
+        err instanceof Error
+          ? `Secure storage write failed (${err.message}). Kept in memory only.`
+          : 'Secure storage write failed. Kept in memory only.'
+      );
+    });
+  }, [
+    isHydrated,
+    hydratedUid,
+    authSession.uid,
+    scopeId,
+    profile,
+    contacts,
+    shareSession,
+    checkIns,
+    contactLogs,
+    notificationPrefs,
+    currentLocation,
+    activeRoute,
+    offlineWriteQueue,
+  ]);
+
+  const queueOfflineWrite = useCallback(
+    (
+      type: OfflineWriteOperation['type'],
+      idempotencyKey: string,
+      payload: Record<string, unknown>,
+      payloadSummary: string
+    ) => {
+      if (authSession.mode !== 'authenticated') return;
+      setOfflineWriteQueue((prev) =>
+        enqueueDeduplicatedOperation(prev, {
+          idempotencyKey,
+          ownerUid: authSession.uid,
+          type,
+          payload,
+          payloadSummary,
+        })
+      );
+    },
+    [authSession.mode, authSession.uid]
+  );
+
+  const triggerDeduplicatedNotifications = useCallback(
+    async (incomingAlerts: CivilianAlert[]) => {
+      const activeList = filterActiveAlerts(incomingAlerts, Date.now());
+      const seen = new Set(notifiedAlertIds);
+      const newlyNotified: string[] = [];
+
+      for (const alert of activeList) {
+        const stableId = alert.sourceAlertId || alert.id;
+        if (seen.has(stableId)) continue;
+        if (
+          !alertMatchesPreferences(
+            alert,
+            notificationPrefs,
+            currentLocation,
+            profile.municipality
+          )
+        ) {
+          continue;
+        }
+        seen.add(stableId);
+        newlyNotified.push(stableId);
+        await scheduleLocalSafetyNotification({
+          title: alert.title,
+          body: `${alert.affectedArea}: ${alert.recommendedAction}`,
+        });
+      }
+
+      if (newlyNotified.length > 0) {
+        setNotifiedAlertIds((prev) =>
+          Array.from(new Set([...prev, ...newlyNotified])).slice(-200)
+        );
+      }
+    },
+    [notifiedAlertIds, notificationPrefs, currentLocation, profile.municipality]
+  );
+
+  const refreshLiveDisasterData = useCallback(async () => {
+    if (dataSourceMode === 'demo') return;
+    if (isEffectivelyOffline) {
+      setLiveFeedReachable(false);
+      setLastLiveDataError('Offline — cannot fetch live disaster feed.');
+      return;
+    }
+    if (!isBackendApiConfigured) {
+      setLiveFeedReachable(false);
+      setLastLiveDataError(
+        'Backend API URL not configured. Use official PAGASA/PHIVOLCS links or Demonstration Mode.'
+      );
+      return;
+    }
+
+    setIsLoadingLiveData(true);
+    setLastLiveDataError(null);
+    try {
+      const snap = await fetchBackendDisasterSnapshot();
+      setLiveHazards(snap.hazards);
+      setLiveCenters(snap.centers);
+      // Authoritatively replace roads (clearing removed roads on empty snapshot!)
+      setLiveRoads(snap.roads);
+      setLiveAlerts(snap.alerts);
+      setLastLiveDataFetchedAt(snap.fetchedAt);
+      setLiveFeedReachable(snap.liveFeedReachable);
+      setClockMs(Date.now());
+      await triggerDeduplicatedNotifications(snap.alerts);
+    } catch (err) {
+      setLiveFeedReachable(false);
+      setLastLiveDataError(
+        err instanceof Error ? err.message : 'Failed to fetch live disaster snapshot.'
+      );
+    } finally {
+      setIsLoadingLiveData(false);
+    }
+  }, [dataSourceMode, isEffectivelyOffline, triggerDeduplicatedNotifications]);
+
+  const flushOfflineWriteQueue = useCallback(async () => {
+    const uidAtStart = authSession.uid;
+    if (
+      !isHydrated ||
+      hydratedUid !== uidAtStart ||
+      isEffectivelyOffline ||
+      authSession.mode !== 'authenticated' ||
+      !isBackendApiConfigured ||
+      offlineWriteQueue.length === 0
+    ) {
+      return;
+    }
+
+    const ownedOps = offlineWriteQueue.filter((op) => op.ownerUid === uidAtStart);
+    if (ownedOps.length === 0) return;
+
+    const remaining: OfflineWriteOperation[] = [];
+    let syncedCount = 0;
+
+    for (const op of ownedOps) {
+      if (activeUidRef.current !== uidAtStart) return;
+      try {
+        await replayCivilianOperationToBackend(op);
+        syncedCount += 1;
+        if (op.type === 'check_in_create' || op.type === 'check_in_update') {
+          const ciId = String(op.payload.id || '');
+          setCheckIns((prev) =>
+            prev.map((c) => (c.id === ciId ? { ...c, syncStatus: 'synced' } : c))
+          );
+        }
+        if (op.type === 'share_session_revoke') {
+          setShareSession((prev) =>
+            prev && prev.id === String(op.payload.id || '')
+              ? { ...prev, revocationPendingSync: false }
+              : prev
+          );
+        }
+        if (op.type === 'push_token_register') {
+          setPushTokenRegistered(true);
+        }
+      } catch (err) {
+        remaining.push({
+          ...op,
+          retryCount: op.retryCount + 1,
+          status: 'failed',
+          lastError: err instanceof Error ? err.message : 'Backend sync failed',
+          updatedAt: new Date().toISOString(),
+        });
+      }
+    }
+
+    if (activeUidRef.current !== uidAtStart) return;
+    setOfflineWriteQueue(remaining);
+    if (syncedCount > 0) {
+      showToast('Synced', `Synchronized ${syncedCount} pending record(s).`, 'info');
+    }
+  }, [
+    authSession.uid,
+    authSession.mode,
+    isHydrated,
+    hydratedUid,
+    isEffectivelyOffline,
+    offlineWriteQueue,
+    showToast,
+  ]);
+
+  // 4. Refresh live snapshot on startup, resume, and reconnect (via scheduled async callback)
+  useEffect(() => {
+    if (!isHydrated || dataSourceMode !== 'live' || isEffectivelyOffline || !isBackendApiConfigured) {
+      return;
+    }
+    const t = setTimeout(() => {
+      refreshLiveDisasterData().catch(() => {});
+    }, 0);
+    return () => clearTimeout(t);
+  }, [isHydrated, dataSourceMode, isEffectivelyOffline, refreshLiveDisasterData]);
+
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active' && dataSourceMode === 'live' && !isEffectivelyOffline) {
+        refreshLiveDisasterData().catch(() => {});
+        flushOfflineWriteQueue().catch(() => {});
+      }
+    });
+    return () => sub.remove();
+  }, [dataSourceMode, isEffectivelyOffline, refreshLiveDisasterData, flushOfflineWriteQueue]);
+
+  useEffect(() => {
+    const wasOnline = prevOnlineRef.current;
+    prevOnlineRef.current = !isEffectivelyOffline;
+    if (!wasOnline && !isEffectivelyOffline && isHydrated) {
+      const t = setTimeout(() => {
+        if (dataSourceMode === 'live') {
+          refreshLiveDisasterData().catch(() => {});
+        }
+        flushOfflineWriteQueue().catch(() => {});
+      }, 0);
+      return () => clearTimeout(t);
+    }
+  }, [
+    isEffectivelyOffline,
+    isHydrated,
+    dataSourceMode,
+    refreshLiveDisasterData,
+    flushOfflineWriteQueue,
+  ]);
+
+  const stopAndRevokeLocationShare = useCallback(async () => {
+    stopGpsWatch();
+    if (!shareSession) return;
+    const now = new Date().toISOString();
+    const shareId = shareSession.id;
+
+    let revocationPendingSync = false;
+    if (authSession.mode === 'authenticated' && isBackendApiConfigured) {
+      if (isEffectivelyOffline) {
+        revocationPendingSync = true;
+        queueOfflineWrite(
+          'share_session_revoke',
+          `share_revoke_${shareId}`,
+          { id: shareId, revokedAt: now },
+          'Revoke active location sharing session'
+        );
+      } else {
+        try {
+          await revokeLocationShareApi(shareId);
+        } catch {
+          revocationPendingSync = true;
+          queueOfflineWrite(
+            'share_session_revoke',
+            `share_revoke_${shareId}`,
+            { id: shareId, revokedAt: now },
+            'Revoke active location sharing session'
+          );
+        }
+      }
+    }
+
+    setShareSession({
+      ...shareSession,
+      active: false,
+      revokedAt: now,
+      revocationPendingSync,
+    });
+
+    showToast(
+      revocationPendingSync ? 'Stopped Locally (Revoke Queued)' : 'Sharing Revoked',
+      revocationPendingSync
+        ? 'Local GPS stopped. Server revocation will sync when back online.'
+        : 'Live GPS watch stopped and backend access revoked.',
+      revocationPendingSync ? 'warning' : 'info'
+    );
+  }, [
+    stopGpsWatch,
+    shareSession,
+    authSession.mode,
+    isEffectivelyOffline,
+    queueOfflineWrite,
+    showToast,
+  ]);
+
+  // Auto-expire active location sharing session via timer
+  useEffect(() => {
+    if (!shareSession?.active) return;
+    const msLeft = Math.max(0, Date.parse(shareSession.expiresAt) - Date.now());
+    const timer = setTimeout(() => {
+      stopAndRevokeLocationShare().catch(() => {});
+    }, Math.min(msLeft, 2_147_483_647));
+    return () => clearTimeout(timer);
+  }, [shareSession, stopAndRevokeLocationShare]);
+
+  useEffect(() => () => stopGpsWatch(), [stopGpsWatch]);
+
+  // ================= AUTH & ONBOARDING ACTIONS =================
+
+  const continueAsGuest = useCallback(
+    async (startInDemoMode = false) => {
+      if (authSession.mode === 'authenticated') {
+        await stopAndRevokeLocationShare().catch(() => {});
+        if (registeredPushTokenRef.current && isBackendApiConfigured) {
+          await unregisterPushTokenApi(registeredPushTokenRef.current).catch(() => {});
+        }
+        await signOutCivilianAccount().catch(() => {});
+        resetTransientAccountState();
+      }
+      setAuthSession({
+        mode: 'guest',
+        uid: 'guest',
+        email: null,
+        emailVerified: false,
+        restoredAt: new Date().toISOString(),
+      });
+      if (startInDemoMode) {
+        const now = Date.now();
+        setDemoHazards(buildDemoHazardZones(now));
+        setDemoCenters(buildDemoEvacuationCenters(now));
+        setDemoRoads(buildDemoRoadSegments(CAMARINES_NORTE_BASE_ROAD_SEGMENTS, now));
+        setDemoAlerts(buildDemoAlerts(now));
+        setDataSourceModeState('demo');
+      }
+      setHasCompletedOnboarding(true);
+    },
+    [authSession.mode, stopAndRevokeLocationShare, resetTransientAccountState]
+  );
+
+  const signInWithEmail = useCallback(
+    async (email: string, password: string) => {
+      const user = await signInCivilianAccount(email, password);
+      resetTransientAccountState();
+      setAuthSession({
+        mode: 'authenticated',
+        uid: user.uid,
+        email: user.email ?? email.trim(),
+        emailVerified: Boolean(user.emailVerified),
+        restoredAt: new Date().toISOString(),
+      });
+      setHasCompletedOnboarding(true);
+      showToast('Signed In', `Signed in as ${user.email ?? 'civilian'}.`, 'info');
+    },
+    [resetTransientAccountState, showToast]
+  );
+
+  const registerCivilian = useCallback(
+    async (params: {
+      email: string;
+      password: string;
+      fullName: string;
+      phone: string;
+      homeAddress: string;
+      municipality: string;
+      barangay: string;
+      accessibilityNeeds: AccessibilityNeed[];
+      otherAccessibilityNote: string;
+    }) => {
+      const user = await registerCivilianAccount(params.email, params.password);
+      resetTransientAccountState();
+      const now = new Date().toISOString();
+      const autoLargeText =
+        params.accessibilityNeeds.includes('pwd_visual') ||
+        params.accessibilityNeeds.includes('elderly');
+      const newProfile: CivilianProfile = {
+        uid: user.uid,
+        isGuest: false,
+        fullName: params.fullName.trim(),
+        phone: params.phone.trim(),
+        email: user.email ?? params.email.trim(),
+        homeAddress: params.homeAddress.trim(),
+        municipality: params.municipality,
+        barangay: params.barangay,
+        accessibilityNeeds: params.accessibilityNeeds,
+        otherAccessibilityNote: params.otherAccessibilityNote.trim(),
+        accessibilityPrefs: {
+          ...DEFAULT_ACCESSIBILITY_PREFS,
+          largeText: autoLargeText,
+          largeTouchTargets: autoLargeText,
+        },
+        updatedAt: now,
+      };
+      setAuthSession({
+        mode: 'authenticated',
+        uid: user.uid,
+        email: newProfile.email,
+        emailVerified: Boolean(user.emailVerified),
+        restoredAt: now,
+      });
+      setProfile(newProfile);
+      setHasCompletedOnboarding(true);
+
+      if (isBackendApiConfigured) {
+        try {
+          await saveOwnerProfileApi(newProfile);
+        } catch {
+          setOfflineWriteQueue((prev) =>
+            enqueueDeduplicatedOperation(prev, {
+              idempotencyKey: `profile_${user.uid}`,
+              ownerUid: user.uid,
+              type: 'profile_update',
+              payload: newProfile as unknown as Record<string, unknown>,
+              payloadSummary: 'Initial civilian profile',
+            })
+          );
+        }
+      }
+      showToast(
+        'Account Created',
+        'Check your inbox to verify your email before accepting family invitations.',
+        'info'
+      );
+    },
+    [resetTransientAccountState, showToast]
+  );
+
+  const sendVerificationEmail = useCallback(async () => {
+    await sendCivilianEmailVerification();
+    showToast(
+      'Verification Email Sent',
+      'Open the link in your inbox, then tap Refresh Verification Status.',
+      'info'
+    );
+  }, [showToast]);
+
+  const refreshEmailVerification = useCallback(async () => {
+    const updated = await reloadCivilianAuthUser();
+    if (!updated) return;
+    setAuthSession((prev) => ({
+      ...prev,
+      emailVerified: updated.emailVerified,
+    }));
+    showToast(
+      updated.emailVerified ? 'Email Verified' : 'Still Unverified',
+      updated.emailVerified
+        ? 'Your email is verified — you can now accept family invitations.'
+        : 'Verification link not confirmed yet. Check your email inbox.',
+      updated.emailVerified ? 'info' : 'warning'
+    );
+  }, [showToast]);
+
+  const signOutUser = useCallback(async () => {
+    if (shareSession?.active) {
+      await stopAndRevokeLocationShare().catch(() => {});
+    }
+    if (registeredPushTokenRef.current && isBackendApiConfigured) {
+      await unregisterPushTokenApi(registeredPushTokenRef.current).catch(() => {});
+    }
+    await signOutCivilianAccount().catch(() => {});
+    resetTransientAccountState();
+    setAuthSession({
+      mode: 'guest',
+      uid: 'guest',
+      email: null,
+      emailVerified: false,
+      restoredAt: new Date().toISOString(),
+    });
+    showToast('Signed Out', 'Sharing stopped and push token unregistered.', 'info');
+  }, [shareSession, stopAndRevokeLocationShare, resetTransientAccountState, showToast]);
+
+  const markOnboardingDone = useCallback(() => setHasCompletedOnboarding(true), []);
+
+  // ================= DATA MODE & OFFLINE ACTIONS =================
+
+  const setDataSourceMode = useCallback(
+    (mode: DataSourceMode) => {
+      if (mode === 'demo' && shareSession?.active) {
+        stopAndRevokeLocationShare().catch(() => {});
+      }
+      previousRouteRef.current = null;
+      setRouteChangeAssessment(null);
+      setPreferredCenterId(null);
+      setDataSourceModeState(mode);
+      if (mode === 'demo') {
+        const now = Date.now();
+        setLiveFeedReachable(false);
+        setDemoHazards(buildDemoHazardZones(now));
+        setDemoCenters(buildDemoEvacuationCenters(now));
+        setDemoRoads(buildDemoRoadSegments(CAMARINES_NORTE_BASE_ROAD_SEGMENTS, now));
+        setDemoAlerts(buildDemoAlerts(now));
+      }
+      showToast(
+        mode === 'demo' ? 'Demonstration Mode Active' : 'Live Data Mode Active',
+        mode === 'demo'
+          ? 'Showing clearly labeled sample data.'
+          : 'Sample data hidden; querying live backend.',
+        mode === 'demo' ? 'warning' : 'info'
+      );
+    },
+    [shareSession, stopAndRevokeLocationShare, showToast]
+  );
+
+  const toggleManualOfflineMode = useCallback(() => {
+    setManualOfflineMode((prev) => {
+      const next = !prev;
+      showToast(
+        next ? 'Offline Mode On' : 'Online Mode Restored',
+        next ? 'Using local vector map & cached records.' : 'Live connectivity resumed.',
+        next ? 'warning' : 'info'
+      );
+      return next;
+    });
+  }, [showToast]);
+
+  const downloadOfflineCacheNow = useCallback(async () => {
+    const now = new Date().toISOString();
+    setCacheSavedAt(now);
+    await savePublicDisasterCache({
+      scopeId,
+      dataSourceMode,
+      hasCompletedOnboarding,
+      hazards: rawHazards,
+      centers,
+      roads: roadSegments,
+      alerts: rawAlerts,
+      notifiedAlertIds,
+      lastLiveDataFetchedAt,
+      cachedAt: now,
+    });
+    showToast('Offline Cache Saved', 'Local road graph, advisories, and directory saved.', 'info');
+  }, [
+    scopeId,
+    dataSourceMode,
+    hasCompletedOnboarding,
+    rawHazards,
+    centers,
+    roadSegments,
+    rawAlerts,
+    notifiedAlertIds,
+    lastLiveDataFetchedAt,
+    showToast,
+  ]);
+
+  const clearCurrentUserCache = useCallback(async () => {
+    await stopAndRevokeLocationShare().catch(() => {});
+    await clearScopedUserStorage(scopeId);
+    setLiveHazards([]);
+    setLiveCenters([]);
+    setLiveAlerts([]);
+    setLiveRoads(CAMARINES_NORTE_BASE_ROAD_SEGMENTS);
+    setOfflineWriteQueue([]);
+    setNotifiedAlertIds([]);
+    setCacheSavedAt(null);
+    showToast('Cache Cleared', 'Cleared cached records for this scope.', 'info');
+  }, [scopeId, stopAndRevokeLocationShare, showToast]);
+
+  // ================= LOCATION & MAP ACTIONS =================
+
+  const requestDeviceGps = useCallback(async (): Promise<GpsPermissionState> => {
+    try {
+      const servicesOn = await Location.hasServicesEnabledAsync().catch(() => true);
+      if (!servicesOn) {
+        setGpsPermission('unavailable');
+        if (shareSession?.active) await stopAndRevokeLocationShare();
+        showToast('GPS Disabled', 'Enable GPS or choose a manual planning pin.', 'warning');
+        return 'unavailable';
+      }
+      const { status } = await Location.requestForegroundPermissionsAsync();
+      if (status !== 'granted') {
+        setGpsPermission('denied');
+        if (shareSession?.active) await stopAndRevokeLocationShare();
+        showToast('GPS Denied', 'Location is never fabricated when denied.', 'warning');
+        return 'denied';
+      }
+      setGpsPermission('granted');
+      const pos = await Location.getCurrentPositionAsync({
+        accuracy: Location.Accuracy.Balanced,
+      });
+      setCurrentLocation({
+        lat: Number(pos.coords.latitude.toFixed(6)),
+        lng: Number(pos.coords.longitude.toFixed(6)),
+        accuracyMeters:
+          pos.coords.accuracy !== null ? Math.round(pos.coords.accuracy) : null,
+        source: 'gps',
+        label: 'Device GPS Fix',
+        updatedAt: new Date().toISOString(),
+      });
+      showToast(
+        'GPS Locked',
+        `${pos.coords.latitude.toFixed(4)}, ${pos.coords.longitude.toFixed(4)}`,
+        'info'
+      );
+      return 'granted';
+    } catch {
+      setGpsPermission('unavailable');
+      if (shareSession?.active) await stopAndRevokeLocationShare();
+      showToast('GPS Unavailable', 'Select a manual planning pin if needed.', 'warning');
+      return 'unavailable';
+    }
+  }, [shareSession, stopAndRevokeLocationShare, showToast]);
+
+  const setManualReferenceLocation = useCallback(
+    (point: GeoPoint, label: string) => {
+      if (shareSession?.active) {
+        stopAndRevokeLocationShare().catch(() => {});
+      }
+      setCurrentLocation({
+        lat: Number(point.lat.toFixed(6)),
+        lng: Number(point.lng.toFixed(6)),
+        accuracyMeters: null,
+        source: dataSourceMode === 'demo' ? 'demo_preset' : 'manual_reference',
+        label,
+        updatedAt: new Date().toISOString(),
+      });
+    },
+    [dataSourceMode, shareSession, stopAndRevokeLocationShare]
+  );
+
+  const clearLocationFix = useCallback(() => {
+    if (shareSession?.active) {
+      stopAndRevokeLocationShare().catch(() => {});
+    }
+    setCurrentLocation(null);
+    previousRouteRef.current = null;
+    setRouteChangeAssessment(null);
+  }, [shareSession, stopAndRevokeLocationShare]);
 
   const toggleMapLayer = useCallback((layer: keyof MapLayerVisibility) => {
     setMapLayers((prev) => ({ ...prev, [layer]: !prev[layer] }));
   }, []);
 
-  const requestLiveGps = useCallback(async (): Promise<boolean> => {
+  const refreshAiInterpretation = useCallback(async () => {
+    setIsLoadingAi(true);
     try {
-      const { status } = await Location.requestForegroundPermissionsAsync();
-      if (status !== 'granted') {
-        showToast(
-          'GPS Permission Needed',
-          'Using simulated Camarines Norte GPS coordinates. You can change your test location anytime.',
-          'warning'
-        );
-        return false;
-      }
-      const pos = await Location.getCurrentPositionAsync({
-        accuracy: Location.Accuracy.Balanced,
+      const result = await requestOptionalAiInterpretation({
+        disasterType: activeDisasterType,
+        hazards,
+        route: activeRoute,
+        municipality: profile.municipality,
+        isOffline: isEffectivelyOffline,
       });
-      // If user is physically outside Camarines Norte (e.g., testing from another province),
-      // keep Camarines Norte pilot coords if >80km away so the local GIS map stays meaningful,
-      // while still noting GPS lock succeeded!
-      const distFromDaet = haversineDistanceKm(
-        { lat: pos.coords.latitude, lng: pos.coords.longitude },
-        { lat: 14.1142, lng: 122.9564 }
-      );
-      if (distFromDaet <= 80) {
-        setProfile((prev) => ({
-          ...prev,
-          gpsPermissionGranted: true,
-          lastLocation: {
-            lat: pos.coords.latitude,
-            lng: pos.coords.longitude,
-            accuracyMeters: Math.round(pos.coords.accuracy ?? 10),
-            updatedAt: new Date().toISOString(),
-          },
-        }));
-        showToast(
-          'Live GPS Locked',
-          `Acquired real-time Camarines Norte coordinates (${pos.coords.latitude.toFixed(4)}, ${pos.coords.longitude.toFixed(4)}).`,
-          'info'
-        );
-      } else {
-        setProfile((prev) => ({ ...prev, gpsPermissionGranted: true }));
-        showToast(
-          'GPS Active — Camarines Norte Pilot Active',
-          'Device GPS verified. Anchored to Camarines Norte pilot coordinates for local hazard & road-graph routing.',
-          'info'
-        );
-      }
-      return true;
-    } catch {
-      showToast(
-        'GPS Fallback Active',
-        'Using cached Camarines Norte GPS telemetry.',
-        'info'
-      );
-      return false;
+      setAiInterpretation(result);
+    } finally {
+      setIsLoadingAi(false);
     }
-  }, [showToast]);
-
-  const setSimulatedLocation = useCallback(
-    (point: GeoPoint, barangay?: string, municipality?: string) => {
-      setProfile((prev) => ({
-        ...prev,
-        barangay: barangay ?? prev.barangay,
-        municipality: municipality ?? prev.municipality,
-        lastLocation: {
-          lat: point.lat,
-          lng: point.lng,
-          accuracyMeters: 6,
-          updatedAt: new Date().toISOString(),
-        },
-      }));
-      setLastRecalculationReason(
-        `AI Geo-Mapping updated for new GPS position${barangay ? ` (${barangay})` : ''}.`
-      );
-    },
-    []
-  );
-
-  const completeOnboarding = useCallback(
-    async (data: {
-      fullName: string;
-      phone: string;
-      municipality: string;
-      barangay: string;
-      homeAddress: string;
-      vulnerabilities: VulnerabilityFlag[];
-      contacts: EmergencyContact[];
-      accessibilityMode: boolean;
-      gpsGranted: boolean;
-    }) => {
-      const now = new Date().toISOString();
-      const updated: CivilianProfile = {
-        ...profile,
-        isGuest: false,
-        role: 'civilian',
-        fullName: data.fullName.trim() || profile.fullName,
-        phone: data.phone.trim() || profile.phone,
-        municipality: data.municipality,
-        barangay: data.barangay,
-        homeAddress: data.homeAddress.trim() || `${data.barangay}, ${data.municipality}, Camarines Norte`,
-        vulnerabilities: data.vulnerabilities,
-        accessibilityMode: data.accessibilityMode,
-        gpsPermissionGranted: data.gpsGranted,
-        offlineMapCachedAt: now,
-        contacts: data.contacts.length > 0 ? data.contacts : profile.contacts,
-      };
-      setProfile(updated);
-      setActiveRole('civilian');
-      setHasCompletedLaunch(true);
-      setOfflineCachedAt(now);
-      await pushProfileToFirestore(updated);
-      showToast(
-        'Camarines Norte Map Cached Offline',
-        `Welcome ${updated.fullName}. Local hazard layers, hotlines, and evacuation routes are cached for offline safety.`,
-        'info'
-      );
-    },
-    [profile, showToast]
-  );
-
-  const startEmergencyGuestBypass = useCallback(async () => {
-    const now = new Date().toISOString();
-    await signInGuestAnonymously().catch(() => null);
-    const guestProfile: CivilianProfile = {
-      ...profile,
-      uid: `guest_${Date.now()}`,
-      isGuest: true,
-      role: 'civilian',
-      fullName: 'Emergency Guest Civilian',
-      evacuationStatus: 'evacuating',
-      gpsPermissionGranted: true,
-      offlineMapCachedAt: now,
-    };
-    setProfile(guestProfile);
-    setActiveRole('civilian');
-    setHasCompletedLaunch(true);
-    showToast(
-      'Emergency GPS Evacuation Active',
-      'No account required. Guiding you immediately to the nearest safe Camarines Norte evacuation center.',
-      'warning'
-    );
-  }, [profile, showToast]);
-
-  const enterAdminPortal = useCallback(
-    (adminName = 'PDRRMO Ops Officer') => {
-      setActiveRole('admin');
-      setHasCompletedLaunch(true);
-      showToast(
-        'LGU Command Center Active',
-        `Signed in as ${adminName} (Camarines Norte PDRRMO / MDRRMO).`,
-        'info'
-      );
-    },
-    [showToast]
-  );
-
-  const switchRole = useCallback((role: UserRole) => {
-    setActiveRole(role);
-  }, []);
-
-  const reopenOnboarding = useCallback(() => {
-    setHasCompletedLaunch(false);
-  }, []);
-
-  const toggleOfflineMode = useCallback(() => {
-    setIsOfflineMode((prev) => {
-      const next = !prev;
-      if (next) {
-        showToast(
-          'Offline / Low-Connectivity Mode Active',
-          'Switched to on-device Camarines Norte vector map, cached AI routing engine, and local emergency hotlines.',
-          'warning'
-        );
-      } else {
-        setSyncQueue((queue) => {
-          if (queue.length > 0) {
-            showToast(
-              'Connection Restored — Synced!',
-              `Flushed ${queue.length} offline queued check-in/location event(s) to LGU Command & Firebase.`,
-              'info'
-            );
-          } else {
-            showToast(
-              'Back Online',
-              'Live PAGASA/PHIVOLCS feeds and LGU shelter telemetry reconnected.',
-              'info'
-            );
-          }
-          return [];
-        });
-      }
-      return next;
-    });
-  }, [showToast]);
-
-  const refreshOfflineCache = useCallback(async () => {
-    const now = new Date().toISOString();
-    setOfflineCachedAt(now);
-    await saveOfflineBundle({
-      profile,
-      hazards,
-      centers,
-      roads: roadSegments,
-      alerts,
-      checkIns,
-      lastRoute: calculatedRoute,
-      smsLogs,
-      syncQueue,
-      cachedAt: now,
-    });
-    showToast(
-      'Offline Map & Hotlines Updated',
-      'Camarines Norte road graph, 8 evacuation centers, hazards, and 14 hotlines saved to device storage.',
-      'info'
-    );
   }, [
-    profile,
+    activeDisasterType,
     hazards,
-    centers,
-    roadSegments,
-    alerts,
-    checkIns,
-    calculatedRoute,
-    smsLogs,
-    syncQueue,
-    showToast,
+    activeRoute,
+    profile.municipality,
+    isEffectivelyOffline,
   ]);
 
-  const toggleAccessibilityMode = useCallback(() => {
-    setProfile((prev) => {
-      const next = !prev.accessibilityMode;
-      showToast(
-        next ? 'Accessible High-Contrast Mode ON' : 'Standard Display Mode',
-        next
-          ? 'Enlarged typography, larger touch buttons, and simplified guidance activated.'
-          : 'Returned to standard interface density.',
-        'info'
-      );
-      return { ...prev, accessibilityMode: next };
-    });
-  }, [showToast]);
-
-  const updateVulnerabilities = useCallback((flags: VulnerabilityFlag[]) => {
-    setProfile((prev) => ({
-      ...prev,
-      vulnerabilities: flags,
-      accessibilityMode:
-        flags.includes('pwd_visual') || flags.includes('elderly')
-          ? true
-          : prev.accessibilityMode,
-    }));
-  }, []);
-
-  const addEmergencyContact = useCallback(
-    (contact: Omit<EmergencyContact, 'id'>) => {
-      const newCt: EmergencyContact = {
-        ...contact,
-        id: `ct_${Date.now()}`,
-      };
-      setProfile((prev) => ({
-        ...prev,
-        contacts: [...prev.contacts, newCt],
-      }));
-      showToast(
-        'Emergency Contact Added',
-        newCt.isAppUser
-          ? `In-app live map invite sent to ${newCt.name}.`
-          : `${newCt.name} registered for automatic SMS GPS updates.`,
-        'info'
-      );
-    },
-    [showToast]
-  );
-
-  const removeEmergencyContact = useCallback((contactId: string) => {
-    setProfile((prev) => ({
-      ...prev,
-      contacts: prev.contacts.filter((c) => c.id !== contactId),
-    }));
-  }, []);
-
-  const toggleLocationSharing = useCallback(() => {
-    setProfile((prev) => ({
-      ...prev,
-      locationSharingEnabled: !prev.locationSharingEnabled,
-    }));
-  }, []);
-
-  const broadcastLocationToFamily = useCallback(
-    async (statusOverride?: string) => {
-      const statusLabel = statusOverride || `Evacuating (${profile.barangay}, ${profile.municipality})`;
-      const route = routeRef.current;
-      const newLogs = createFamilyShareLogs({
-        contacts: profile.contacts,
-        civilianName: profile.fullName,
-        statusLabel,
-        location: profile.lastLocation,
-        targetCenterName: route?.targetCenter.name ?? null,
-        etaMinutes: route?.estimatedWalkMinutes ?? null,
-        isOffline: isOfflineMode,
-      });
-
-      const smsPhones = profile.contacts
-        .filter((c) => !c.isAppUser)
-        .map((c) => c.phone);
-      if (smsPhones.length > 0 && newLogs.length > 0) {
-        await sendNativeSmsIfAvailable(smsPhones, newLogs[0].message);
+  const acknowledgeRouteChange = useCallback(() => {
+    if (routeChangeAssessment?.newRoute) {
+      previousRouteRef.current = routeChangeAssessment.newRoute;
+      if (routeChangeAssessment.destinationChangedExplicitly) {
+        setPreferredCenterId(routeChangeAssessment.newRoute.targetCenter.id);
       }
-
-      setSmsLogs((prev) => [...newLogs, ...prev].slice(0, 30));
-      setProfile((prev) => ({
-        ...prev,
-        locationSharingEnabled: true,
-        contacts: prev.contacts.map((c) => ({
-          ...c,
-          lastNotifiedAt: new Date().toISOString(),
-        })),
-      }));
-      showToast(
-        'Family Location Shared',
-        `Dispatched live GPS & ETA to ${profile.contacts.length} emergency contact(s) (${smsPhones.length} via SMS).`,
-        'info'
-      );
-    },
-    [profile, isOfflineMode, showToast]
-  );
-
-  const markCivilianSafe = useCallback(
-    (centerId?: string | null, note?: string) => {
-      const now = new Date().toISOString();
-      const chosenCenter =
-        centers.find((c) => c.id === centerId) ??
-        routeRef.current?.targetCenter ??
-        null;
-
-      setProfile((prev) => ({
-        ...prev,
-        evacuationStatus: 'self_reported_safe',
-        checkedInCenterId: chosenCenter?.id ?? null,
-        checkedInAt: now,
-      }));
-
-      const record: CheckInRecord = {
-        id: `ci_user_${profile.uid}`,
-        civilianUid: profile.uid,
-        civilianName: profile.fullName,
-        phone: profile.phone,
-        municipality: profile.municipality,
-        barangay: profile.barangay,
-        centerId: chosenCenter?.id ?? null,
-        centerName: chosenCenter?.name ?? 'Safe Zone',
-        status: 'self_reported_safe',
-        vulnerabilities: profile.vulnerabilities,
-        lat: chosenCenter?.lat ?? profile.lastLocation.lat,
-        lng: chosenCenter?.lng ?? profile.lastLocation.lng,
-        note:
-          note?.trim() ||
-          `Marked SAFE via e-Likas at ${chosenCenter?.name ?? 'Safe Zone'}. Awaiting LGU Admin arrival confirmation.`,
-        verifiedByAdminUid: null,
-        verifiedAt: null,
-        sarDispatched: false,
-        sarTeamAssigned: null,
-        createdAt: now,
-        updatedAt: now,
-      };
-
-      setCheckIns((prev) => {
-        const idx = prev.findIndex((item) => item.civilianUid === profile.uid);
-        if (idx >= 0) {
-          const copy = [...prev];
-          copy[idx] = record;
-          return copy;
-        }
-        return [record, ...prev];
-      });
-
-      // Notify linked emergency contacts immediately
-      const logs = createFamilyShareLogs({
-        contacts: profile.contacts,
-        civilianName: profile.fullName,
-        statusLabel: `SAFE at ${chosenCenter?.name ?? 'Designated Safe Zone'}`,
-        location: chosenCenter
-          ? { lat: chosenCenter.lat, lng: chosenCenter.lng }
-          : profile.lastLocation,
-        targetCenterName: chosenCenter?.name ?? null,
-        etaMinutes: 0,
-        isOffline: isOfflineMode,
-      });
-      setSmsLogs((prev) => [...logs, ...prev].slice(0, 30));
-
-      if (isOfflineMode) {
-        setSyncQueue((prev) => [
-          ...prev,
-          {
-            id: `q_${Date.now()}`,
-            type: 'check_in',
-            payloadSummary: `SAFE check-in at ${chosenCenter?.name ?? 'Safe Zone'}`,
-            createdAt: now,
-          },
-        ]);
-        showToast(
-          'Marked Safe (Queued Offline)',
-          'Status saved on device & SMS drafted. Will auto-sync to LGU Command when signal returns.',
-          'info'
-        );
-      } else {
-        pushCheckInToFirestore(record);
-        showToast(
-          'Marked as Safe!',
-          `Emergency contacts notified & check-in sent to LGU Admin for arrival confirmation at ${chosenCenter?.name ?? 'Safe Zone'}.`,
-          'info'
-        );
-      }
-    },
-    [centers, profile, isOfflineMode, showToast]
-  );
-
-  const sendSosNeedAssistance = useCallback(
-    (note: string) => {
-      const now = new Date().toISOString();
-      setProfile((prev) => ({
-        ...prev,
-        evacuationStatus: 'needs_assistance',
-      }));
-
-      const record: CheckInRecord = {
-        id: `ci_user_${profile.uid}`,
-        civilianUid: profile.uid,
-        civilianName: profile.fullName,
-        phone: profile.phone,
-        municipality: profile.municipality,
-        barangay: profile.barangay,
-        centerId: null,
-        centerName: null,
-        status: 'needs_assistance',
-        vulnerabilities: profile.vulnerabilities,
-        lat: profile.lastLocation.lat,
-        lng: profile.lastLocation.lng,
-        note: note.trim() || 'URGENT SOS: Requesting immediate LGU evacuation assistance.',
-        verifiedByAdminUid: null,
-        verifiedAt: null,
-        sarDispatched: false,
-        sarTeamAssigned: null,
-        createdAt: now,
-        updatedAt: now,
-      };
-
-      setCheckIns((prev) => {
-        const idx = prev.findIndex((item) => item.civilianUid === profile.uid);
-        if (idx >= 0) {
-          const copy = [...prev];
-          copy[idx] = record;
-          return copy;
-        }
-        return [record, ...prev];
-      });
-
-      const logs = createFamilyShareLogs({
-        contacts: profile.contacts,
-        civilianName: profile.fullName,
-        statusLabel: 'SOS — NEEDS IMMEDIATE RESCUE ASSISTANCE',
-        location: profile.lastLocation,
-        targetCenterName: null,
-        etaMinutes: null,
-        isOffline: isOfflineMode,
-      });
-      setSmsLogs((prev) => [...logs, ...prev].slice(0, 30));
-
-      if (isOfflineMode) {
-        setSyncQueue((prev) => [
-          ...prev,
-          {
-            id: `q_sos_${Date.now()}`,
-            type: 'sos',
-            payloadSummary: `SOS Rescue Request (${profile.barangay})`,
-            createdAt: now,
-          },
-        ]);
-        showToast(
-          'SOS Queued for Instant Sync & SMS',
-          'Your GPS coordinates have been logged for SMS dispatch and priority SAR sync once signal detects.',
-          'critical'
-        );
-      } else {
-        pushCheckInToFirestore(record);
-        showToast(
-          'SOS Dispatched to PDRRMO & Family',
-          'Your exact GPS coordinates and vulnerability profile are prioritized on the LGU Search-and-Rescue queue.',
-          'critical'
-        );
-      }
-    },
-    [profile, isOfflineMode, showToast]
-  );
-
-  const markAlertRead = useCallback((alertId: string) => {
-    setAlerts((prev) =>
-      prev.map((a) => (a.id === alertId ? { ...a, read: true } : a))
-    );
-  }, []);
-
-  // ================= ADMIN ACTIONS =================
-
-  const pullLiveAgencyUpdate = useCallback(() => {
-    const incoming = pullNextAgencyFeedItem();
-    setAgencyFeed((prev) => [incoming, ...prev]);
-
-    if (incoming.exceedsAutoThreshold) {
-      // Feature 6: Automatic alert triggered immediately by critical hazard crossing threshold!
-      const autoAlert: BroadcastAlert = {
-        id: `alert_auto_${Date.now()}`,
-        title: `AUTO-THRESHOLD (${incoming.source}): ${incoming.title}`,
-        message: incoming.summary,
-        category: 'auto_threshold',
-        severity: 'critical',
-        triggerType: 'automatic',
-        disasterType: incoming.disasterType,
-        source: incoming.source,
-        targetMunicipalities: [incoming.municipality],
-        targetBarangays: incoming.affectedBarangays,
-        targetCenter: incoming.center,
-        targetRadiusKm: Number((incoming.radiusMeters / 1000).toFixed(1)),
-        issuedBy: `e-Likas ${incoming.source} Auto-Trigger`,
-        active: true,
-        createdAt: new Date().toISOString(),
-        read: false,
-      };
-      setAlerts((prev) => [autoAlert, ...prev]);
-      pushAlertToFirestore(autoAlert);
-      showToast(
-        `${incoming.source} Threshold Crossed!`,
-        `Auto-alert dispatched for ${incoming.municipality}. Review in Agency Feed to confirm or issue Evacuation Order.`,
-        'critical'
-      );
-    } else {
-      showToast(
-        `New ${incoming.source} Advisory Flagged`,
-        `"${incoming.title}" queued for LGU Admin verification.`,
-        'warning'
-      );
     }
-  }, [showToast]);
+    setRouteChangeAssessment(null);
+  }, [routeChangeAssessment]);
 
-  const confirmFeedItemAsAlert = useCallback(
-    (feedId: string, escalateToEvacuationOrder: boolean) => {
-      const feed = agencyFeed.find((f) => f.id === feedId);
-      if (!feed) return;
-      const now = new Date().toISOString();
+  const simulateDemoRouteHazard = useCallback(() => {
+    if (dataSourceMode !== 'demo') {
+      showToast('Demo Only', 'Enable Demonstration Mode to test route hazard injection.', 'warning');
+      return;
+    }
+    if (!activeRoute || activeRoute.steps.length === 0) {
+      showToast('No Active Route', 'Pick a Camarines Norte location first.', 'warning');
+      return;
+    }
+    const targetSegId = activeRoute.segmentIds[0];
+    const seg = demoRoads.find((s) => s.id === targetSegId);
+    const fromN = roadNodes.find((n) => n.id === seg?.fromNodeId);
+    const toN = roadNodes.find((n) => n.id === seg?.toNodeId);
+    if (!seg || !fromN || !toN) return;
 
-      setAgencyFeed((prev) =>
-        prev.map((f) =>
-          f.id === feedId
-            ? {
-                ...f,
-                status: escalateToEvacuationOrder
-                  ? 'escalated_evacuation'
-                  : 'confirmed_alert',
-              }
-            : f
-        )
-      );
-
-      // Promote hazard zone to confirmed map layer
-      const newHazard: HazardZone = {
-        id: `hz_${feed.id}`,
-        name: feed.title,
-        type: feed.disasterType,
-        source: feed.source,
-        severity: feed.severity,
-        verificationStatus: 'confirmed',
-        center: feed.center,
-        radiusMeters: feed.radiusMeters,
-        municipality: feed.municipality,
-        affectedBarangays: feed.affectedBarangays,
-        description: feed.summary,
-        advisoryRef: feed.advisoryRef,
-        autoThresholdTriggered: feed.exceedsAutoThreshold,
-        confirmedBy: 'LGU Admin (PDRRMO Camarines Norte)',
-        createdAt: now,
-        updatedAt: now,
-      };
-      setHazards((prev) => [newHazard, ...prev.filter((h) => h.id !== newHazard.id)]);
-      pushHazardToFirestore(newHazard);
-
-      // Switch active disaster context if escalated so AI Geo-Mapping immediately adapts!
-      if (escalateToEvacuationOrder) {
-        setActiveDisasterType(feed.disasterType);
-      }
-
-      const alert: BroadcastAlert = {
-        id: `alert_conf_${Date.now()}`,
-        title: escalateToEvacuationOrder
-          ? `OFFICIAL EVACUATION ORDER — ${feed.municipality} (${feed.disasterType.toUpperCase()})`
-          : `VERIFIED ${feed.source} ALERT — ${feed.title}`,
-        message: escalateToEvacuationOrder
-          ? `${feed.summary} Evacuation order confirmed by LGU Admin. AI Geo-Mapping routes updated and family location sharing auto-activated.`
-          : feed.summary,
-        category: escalateToEvacuationOrder ? 'evacuation_order' : 'early_warning',
-        severity: escalateToEvacuationOrder ? 'critical' : 'warning',
-        triggerType: 'manual_admin',
-        disasterType: feed.disasterType,
-        source: feed.source,
-        targetMunicipalities: [feed.municipality],
-        targetBarangays: feed.affectedBarangays,
-        targetCenter: feed.center,
-        targetRadiusKm: Number((feed.radiusMeters / 1000).toFixed(1)),
-        issuedBy: 'PDRRMO Camarines Norte Admin',
-        active: true,
-        createdAt: now,
-        read: false,
-      };
-      setAlerts((prev) => [alert, ...prev]);
-      pushAlertToFirestore(alert);
-
-      // Feature 7: Auto-activate Family Location Sharing on Official Evacuation Order!
-      if (escalateToEvacuationOrder) {
-        setProfile((prev) => ({
-          ...prev,
-          locationSharingEnabled: true,
-          evacuationStatus:
-            prev.evacuationStatus === 'normal' || prev.evacuationStatus === 'preparing'
-              ? 'evacuating'
-              : prev.evacuationStatus,
-        }));
-        const autoLogs = createFamilyShareLogs({
-          contacts: profile.contacts,
-          civilianName: profile.fullName,
-          statusLabel: `AUTO-SHARED: Official ${feed.disasterType.toUpperCase()} Evacuation Order`,
-          location: profile.lastLocation,
-          targetCenterName: routeRef.current?.targetCenter.name ?? null,
-          etaMinutes: routeRef.current?.estimatedWalkMinutes ?? null,
-          isOffline: isOfflineMode,
-        });
-        setSmsLogs((prev) => [...autoLogs, ...prev].slice(0, 30));
-      }
-
-      showToast(
-        escalateToEvacuationOrder
-          ? 'Evacuation Order Broadcasted!'
-          : 'Hazard Verified & Alert Pushed',
-        escalateToEvacuationOrder
-          ? `Geo-targeted push sent to ${feed.affectedBarangays.join(', ')}. AI Geo-Mapping switched to ${feed.disasterType} routing & family sharing auto-activated.`
-          : `Confirmed ${feed.source} hazard layer added to live Camarines Norte map.`,
-        escalateToEvacuationOrder ? 'critical' : 'warning'
-      );
-    },
-    [agencyFeed, profile, isOfflineMode, showToast]
-  );
-
-  const dismissFeedItem = useCallback((feedId: string) => {
-    setAgencyFeed((prev) =>
-      prev.map((f) => (f.id === feedId ? { ...f, status: 'dismissed' } : f))
+    const midpoint = {
+      lat: Number(((fromN.lat + toN.lat) / 2).toFixed(5)),
+      lng: Number(((fromN.lng + toN.lng) / 2).toFixed(5)),
+    };
+    const newHz = createDemoInterceptingHazard(midpoint, seg.name);
+    setDemoHazards((prev) => [newHz, ...prev]);
+    setDemoRoads((prev) =>
+      prev.map((r) =>
+        r.id === targetSegId
+          ? {
+              ...r,
+              status: 'flooded',
+              floodDepthCm: 75,
+              conditionNote: '[DEMO] Simulated hazard closure on active route',
+            }
+          : r
+      )
     );
-  }, []);
+    setDemoAlerts((prev) => [
+      {
+        id: `demo_reroute_${Date.now()}`,
+        sourceAlertId: `DEMO-REROUTE-${targetSegId}`,
+        title: `[DEMO] Route Safety Warning — ${seg.name}`,
+        message: `Demonstration flood hazard intersects ${seg.name}. Inspect your recalculated route.`,
+        category: 'route_safety_warning',
+        severity: 'critical',
+        disasterType: activeDisasterType,
+        affectedArea: seg.name,
+        municipality: 'Daet',
+        affectedBarangays: ['Active Route Corridor'],
+        center: midpoint,
+        radiusKm: 0.6,
+        recommendedAction: 'Open Route Recalculation Alert to review the safer path.',
+        isOfficialAdvisory: false,
+        provenance: newHz.provenance,
+        read: false,
+      },
+      ...prev,
+    ]);
+  }, [dataSourceMode, activeRoute, demoRoads, roadNodes, activeDisasterType, showToast]);
 
-  // Feature 4: Dynamic Route Recalculation when Admin updates road passability
-  const updateRoadStatus = useCallback(
-    (
-      segmentId: string,
-      status: RoadStatus,
-      reason?: string,
-      floodDepthCm?: number
+  // ================= PROFILE, NOTIFICATIONS & EXPO PUSH TOKEN =================
+
+  const updateCivilianProfile = useCallback(
+    async (
+      updates: Partial<
+        Pick<
+          CivilianProfile,
+          | 'fullName'
+          | 'phone'
+          | 'homeAddress'
+          | 'municipality'
+          | 'barangay'
+          | 'accessibilityNeeds'
+          | 'otherAccessibilityNote'
+          | 'accessibilityPrefs'
+        >
+      >
     ) => {
-      const now = new Date().toISOString();
-      const targetSeg = roadSegments.find((s) => s.id === segmentId);
-      if (!targetSeg) return;
-
-      const updatedSeg: RoadSegment = {
-        ...targetSeg,
-        status,
-        reason:
-          reason ??
-          (status === 'flooded'
-            ? 'Confirmed waist-deep flooding — impassable'
-            : status === 'collapsed'
-            ? 'Road embankment collapsed — closed by LGU'
-            : status === 'debris_blocked'
-            ? 'Fallen trees / landslide debris blocking lane'
-            : status === 'congested'
-            ? 'Slow traffic due to evacuation volume'
-            : 'Cleared and verified passable by LGU'),
-        floodDepthCm:
-          floodDepthCm ??
-          (status === 'flooded' ? 85 : status === 'passable' ? 0 : targetSeg.floodDepthCm),
-        updatedBy: 'LGU Admin (Camarines Norte)',
-        updatedAt: now,
+      const updated: CivilianProfile = {
+        ...profile,
+        ...updates,
+        updatedAt: new Date().toISOString(),
       };
+      setProfile(updated);
 
-      const nextSegments = roadSegments.map((s) =>
-        s.id === segmentId ? updatedSeg : s
-      );
-      setRoadSegments(nextSegments);
-      pushRoadToFirestore(updatedSeg);
-
-      const becameBlocked = !isSegmentPassable(updatedSeg);
-      const impactedCurrentRoute = isRouteImpactedByRoad(routeRef.current, segmentId);
-
-      if (becameBlocked) {
-        const rerouted = calculateBestEvacuationRoute({
-          userLocation: profile.lastLocation,
-          disasterType: activeDisasterType,
-          vulnerabilities: profile.vulnerabilities,
-          nodes: roadNodes,
-          segments: nextSegments,
-          hazards,
-          centers,
-          preferredCenterId,
-          isOffline: isOfflineMode,
-        });
-
-        const rerouteMsg = rerouted
-          ? `${updatedSeg.name} marked ${status.replace('_', ' ').toUpperCase()}. AI dynamically recalculated safest detour to ${rerouted.targetCenter.name} (${rerouted.totalDistanceKm} km, Safety ${rerouted.safetyScore}/100).`
-          : `${updatedSeg.name} marked ${status.replace('_', ' ').toUpperCase()}. No unobstructed route available — awaiting LGU rescue dispatch.`;
-
-        setLastRecalculationReason(rerouteMsg);
-
-        const rerouteAlert: BroadcastAlert = {
-          id: `alert_reroute_${Date.now()}`,
-          title: impactedCurrentRoute
-            ? `DYNAMIC ROUTE RECALCULATED — Avoid ${updatedSeg.name}`
-            : `ROAD CLOSURE ALERT — ${updatedSeg.name}`,
-          message: rerouteMsg,
-          category: 'route_recalculation',
-          severity: 'critical',
-          triggerType: 'automatic',
-          disasterType: activeDisasterType,
-          source: 'AI_ENGINE',
-          targetMunicipalities: ['Daet', 'Mercedes', 'Basud', 'Talisay'],
-          targetBarangays: ['All Affected Evacuees'],
-          issuedBy: 'e-Likas Dynamic Route Recalculation Engine',
-          active: true,
-          createdAt: now,
-          read: false,
-        };
-        setAlerts((prev) => [rerouteAlert, ...prev]);
-        pushAlertToFirestore(rerouteAlert);
-
-        showToast(
-          impactedCurrentRoute
-            ? 'Dynamic Route Recalculated!'
-            : 'Road Closure Broadcasted',
-          rerouteMsg,
-          'critical'
-        );
-      } else {
-        setLastRecalculationReason(
-          `${updatedSeg.name} reopened as ${status.toUpperCase()} — AI refreshed shortest safe routes.`
-        );
-        showToast(
-          'Road Status Updated',
-          `${updatedSeg.name} is now ${status.toUpperCase()}.`,
-          'info'
-        );
+      if (authSession.mode === 'authenticated' && isBackendApiConfigured) {
+        if (isEffectivelyOffline) {
+          queueOfflineWrite(
+            'profile_update',
+            `profile_${authSession.uid}`,
+            updated as unknown as Record<string, unknown>,
+            'Updated civilian safety profile'
+          );
+        } else {
+          await saveOwnerProfileApi(updated).catch(() => {
+            queueOfflineWrite(
+              'profile_update',
+              `profile_${authSession.uid}`,
+              updated as unknown as Record<string, unknown>,
+              'Updated civilian safety profile'
+            );
+          });
+        }
       }
+      showToast('Profile Saved', 'Your safety preferences were updated.', 'info');
     },
     [
-      roadSegments,
-      profile.lastLocation,
-      profile.vulnerabilities,
-      activeDisasterType,
-      roadNodes,
-      hazards,
-      centers,
-      preferredCenterId,
-      isOfflineMode,
+      profile,
+      authSession.mode,
+      authSession.uid,
+      isEffectivelyOffline,
+      queueOfflineWrite,
       showToast,
     ]
   );
 
-  // Feature 3: Live Shelter Capacity & Status Management
-  const updateShelterProfile = useCallback(
-    (
-      centerId: string,
-      updates: Partial<
-        Pick<EvacuationCenter, 'status' | 'currentOccupancy' | 'capacity' | 'notes'>
-      >
+  const updateNotificationPrefs = useCallback(
+    async (
+      updates: Partial<Omit<NotificationPreferences, 'criticalSafetyAlertsLocked'>>
     ) => {
-      const now = new Date().toISOString();
-      let updatedCenter: EvacuationCenter | null = null;
-      const wasActiveTarget = routeRef.current?.targetCenter.id === centerId;
-
-      setCenters((prev) =>
-        prev.map((c) => {
-          if (c.id !== centerId) return c;
-          const nextCap = updates.capacity ?? c.capacity;
-          const nextOcc = Math.max(
-            0,
-            Math.min(nextCap, updates.currentOccupancy ?? c.currentOccupancy)
-          );
-          let nextStatus: ShelterStatus = updates.status ?? c.status;
-          if (updates.status === undefined) {
-            if (nextOcc >= nextCap) nextStatus = 'full';
-            else if (c.status === 'full' && nextOcc < nextCap) nextStatus = 'open';
-          }
-          updatedCenter = {
-            ...c,
-            ...updates,
-            capacity: nextCap,
-            currentOccupancy: nextOcc,
-            status: nextStatus,
-            updatedBy: 'LGU Admin (Camarines Norte)',
-            updatedAt: now,
-          };
-          return updatedCenter;
-        })
-      );
-
-      if (updatedCenter) {
-        const finalized: EvacuationCenter = updatedCenter;
-        pushCenterToFirestore(finalized);
-        if (wasActiveTarget && finalized.status !== 'open') {
-          const alert: BroadcastAlert = {
-            id: `alert_shelter_${Date.now()}`,
-            title: `SHELTER REDIRECT — ${finalized.name} is now ${finalized.status.toUpperCase()}`,
-            message: `AI Geo-Mapping has automatically redirected affected civilians to the next nearest open, certified Camarines Norte evacuation center.`,
-            category: 'shelter_update',
-            severity: 'warning',
-            triggerType: 'automatic',
-            disasterType: activeDisasterType,
-            source: 'LGU_ADMIN',
-            targetMunicipalities: [finalized.municipality],
-            targetBarangays: [finalized.barangay],
-            issuedBy: 'LGU Shelter Command',
-            active: true,
-            createdAt: now,
-            read: false,
-          };
-          setAlerts((prev) => [alert, ...prev]);
-          pushAlertToFirestore(alert);
-          setLastRecalculationReason(
-            `${finalized.name} became ${finalized.status.toUpperCase()} — AI rerouted to next safest open shelter.`
-          );
-          showToast(
-            'Shelter Full/Closed — AI Rerouted!',
-            `${finalized.name} marked ${finalized.status.toUpperCase()}. Civilians automatically redirected.`,
-            'warning'
+      const next: NotificationPreferences = {
+        ...notificationPrefs,
+        ...updates,
+        criticalSafetyAlertsLocked: true,
+      };
+      setNotificationPrefs(next);
+      if (authSession.mode === 'authenticated' && isBackendApiConfigured) {
+        if (isEffectivelyOffline) {
+          queueOfflineWrite(
+            'notification_prefs_update',
+            `notif_prefs_${authSession.uid}`,
+            next as unknown as Record<string, unknown>,
+            'Notification preferences update'
           );
         } else {
-          showToast(
-            'Evacuation Center Updated',
-            `${finalized.name}: ${finalized.status.toUpperCase()} (${finalized.currentOccupancy}/${finalized.capacity}).`,
-            'info'
-          );
+          await saveNotificationPrefsApi(next).catch(() => {
+            queueOfflineWrite(
+              'notification_prefs_update',
+              `notif_prefs_${authSession.uid}`,
+              next as unknown as Record<string, unknown>,
+              'Notification preferences update'
+            );
+          });
         }
       }
     },
-    [activeDisasterType, showToast]
+    [
+      notificationPrefs,
+      authSession.mode,
+      authSession.uid,
+      isEffectivelyOffline,
+      queueOfflineWrite,
+    ]
   );
 
-  // Feature 6: Manual Geo-Targeted Admin Broadcast
-  const issueManualBroadcast = useCallback(
-    (params: {
-      title: string;
-      message: string;
-      category: AlertCategory;
-      severity: AlertSeverity;
-      disasterType: DisasterType;
-      targetMunicipalities: string[];
-      targetBarangays: string[];
+  const requestNotificationPermissions = useCallback(async () => {
+    const res = await requestNotificationPermissionStatus();
+    setNotificationPermission(res);
+
+    let registeredExpoPush = false;
+    if (res === 'granted' && authSession.mode === 'authenticated' && isBackendApiConfigured) {
+      const projectId = resolveExpoProjectId();
+      if (Platform.OS !== 'web' && projectId) {
+        try {
+          // Use Expo push token compatible with Expo Push API (never raw APNs/FCM token)
+          const expoTokenResp = await Notifications.getExpoPushTokenAsync({ projectId });
+          const expoToken = expoTokenResp.data;
+          if (expoToken) {
+            registeredPushTokenRef.current = expoToken;
+            if (isEffectivelyOffline) {
+              queueOfflineWrite(
+                'push_token_register',
+                `push_${authSession.uid}_${Platform.OS}`,
+                { token: expoToken, platform: Platform.OS },
+                'Register Expo push token'
+              );
+            } else {
+              await registerPushTokenApi({ token: expoToken, platform: Platform.OS });
+              setPushTokenRegistered(true);
+              registeredExpoPush = true;
+            }
+          }
+        } catch {
+          // Physical device + valid EAS projectId required for Expo push token
+        }
+      }
+    }
+
+    showToast(
+      res === 'granted' ? 'Notifications Enabled' : 'Notification Permission',
+      res === 'granted'
+        ? registeredExpoPush
+          ? 'Local alerts enabled and Expo push token registered.'
+          : 'Local alerts enabled. Remote Expo push requires an EAS projectId on a physical device.'
+        : 'Permission not granted or unavailable here.',
+      res === 'granted' ? 'info' : 'warning'
+    );
+  }, [authSession.mode, authSession.uid, isEffectivelyOffline, queueOfflineWrite, showToast]);
+
+  const markAlertRead = useCallback(
+    (alertId: string) => {
+      if (dataSourceMode === 'demo') {
+        setDemoAlerts((prev) =>
+          prev.map((a) => (a.id === alertId ? { ...a, read: true } : a))
+        );
+      } else {
+        setLiveAlerts((prev) =>
+          prev.map((a) => (a.id === alertId ? { ...a, read: true } : a))
+        );
+      }
+    },
+    [dataSourceMode]
+  );
+
+  // ================= CONTACTS, INVITATIONS & LIVE GPS SHARING =================
+
+  const addEmergencyContact = useCallback(
+    async (params: {
+      name: string;
+      relationship: string;
+      phone: string;
+      email?: string;
+      isAppUser: boolean;
     }) => {
       const now = new Date().toISOString();
-      const alert: BroadcastAlert = {
-        id: `alert_manual_${Date.now()}`,
-        title: params.title.trim(),
-        message: params.message.trim(),
-        category: params.category,
-        severity: params.severity,
-        triggerType: 'manual_admin',
-        disasterType: params.disasterType,
-        source: 'LGU_ADMIN',
-        targetMunicipalities: params.targetMunicipalities,
-        targetBarangays: params.targetBarangays,
-        issuedBy: 'PDRRMO Camarines Norte Admin',
-        active: true,
+      const contact: EmergencyContact = {
+        id: `ct_${Date.now()}_${Math.random().toString(36).slice(2, 10)}${Math.random().toString(36).slice(2, 8)}`,
+        name: params.name.trim(),
+        relationship: params.relationship.trim() || 'Family',
+        phone: params.phone.trim(),
+        email: params.email?.trim().toLowerCase() || null,
+        isAppUser: params.isAppUser,
+        inviteStatus: params.isAppUser ? 'pending' : 'not_invited',
+        linkedUserUid: null,
         createdAt: now,
-        read: false,
-      };
-      setAlerts((prev) => [alert, ...prev]);
-      pushAlertToFirestore(alert);
-
-      if (params.category === 'evacuation_order') {
-        setActiveDisasterType(params.disasterType);
-        setProfile((prev) => ({
-          ...prev,
-          locationSharingEnabled: true,
-          evacuationStatus: 'evacuating',
-        }));
-      }
-
-      showToast(
-        'Geo-Targeted Broadcast Sent',
-        `Delivered to ${params.targetBarangays.join(', ')} (${params.targetMunicipalities.join(', ')}).`,
-        params.severity
-      );
-    },
-    [showToast]
-  );
-
-  // Phase 3: Admin Confirms Civilian Safe Arrival at Evacuation Center
-  const adminConfirmSafeArrival = useCallback(
-    (checkInId: string, centerId?: string) => {
-      const now = new Date().toISOString();
-      const targetRecord = checkIns.find((c) => c.id === checkInId);
-      if (!targetRecord) return;
-      const center =
-        centers.find((c) => c.id === (centerId ?? targetRecord.centerId)) ?? null;
-
-      const updated: CheckInRecord = {
-        ...targetRecord,
-        centerId: center?.id ?? targetRecord.centerId,
-        centerName: center?.name ?? targetRecord.centerName ?? 'Evacuation Center',
-        status: 'admin_confirmed_safe',
-        verifiedByAdminUid: 'admin_pdrrmo_1',
-        verifiedAt: now,
         updatedAt: now,
       };
+      setContacts((prev) => [...prev, contact]);
 
-      setCheckIns((prev) =>
-        prev.map((item) => (item.id === checkInId ? updated : item))
-      );
-      pushCheckInToFirestore(updated);
-
-      if (targetRecord.civilianUid === profile.uid) {
-        setProfile((prev) => ({
-          ...prev,
-          evacuationStatus: 'admin_confirmed_safe',
-          checkedInCenterId: updated.centerId,
-          adminVerifiedBy: 'PDRRMO Camarines Norte Admin',
-          adminVerifiedAt: now,
-        }));
-        const familyLogs = createFamilyShareLogs({
-          contacts: profile.contacts,
-          civilianName: profile.fullName,
-          statusLabel: `ADMIN CONFIRMED SAFE at ${updated.centerName}`,
-          location: center
-            ? { lat: center.lat, lng: center.lng }
-            : profile.lastLocation,
-          targetCenterName: updated.centerName,
-          etaMinutes: 0,
-          isOffline: isOfflineMode,
-        });
-        setSmsLogs((prev) => [...familyLogs, ...prev].slice(0, 30));
+      if (authSession.mode === 'authenticated' && isBackendApiConfigured) {
+        if (isEffectivelyOffline) {
+          queueOfflineWrite(
+            'contact_upsert',
+            `contact_${contact.id}`,
+            contact as unknown as Record<string, unknown>,
+            `Save contact ${contact.name}`
+          );
+        } else {
+          try {
+            const saved = await upsertOwnerContactApi(contact);
+            setContacts((prev) =>
+              prev.map((c) => (c.id === contact.id ? saved : c))
+            );
+          } catch {
+            queueOfflineWrite(
+              'contact_upsert',
+              `contact_${contact.id}`,
+              contact as unknown as Record<string, unknown>,
+              `Save contact ${contact.name}`
+            );
+          }
+        }
       }
-
       showToast(
-        'Arrival Confirmed Safe',
-        `${updated.civilianName} verified at ${updated.centerName}. Linked emergency contacts notified.`,
+        'Contact Saved',
+        contact.isAppUser
+          ? `Invitation pending for ${contact.name} (requires verified email acceptance).`
+          : `${contact.name} saved for manual SMS composition.`,
         'info'
       );
     },
-    [checkIns, centers, profile, isOfflineMode, showToast]
+    [authSession.mode, isEffectivelyOffline, queueOfflineWrite, showToast]
   );
 
-  const adminDispatchSar = useCallback(
-    (checkInId: string, teamName: string) => {
+  const removeEmergencyContact = useCallback(
+    async (contactId: string) => {
+      setContacts((prev) => prev.filter((c) => c.id !== contactId));
+
+      if (shareSession?.active && shareSession.selectedRecipientIds.includes(contactId)) {
+        const remaining = shareSession.selectedRecipientIds.filter((id) => id !== contactId);
+        if (remaining.length === 0) {
+          await stopAndRevokeLocationShare();
+        } else {
+          setShareSession((prev) =>
+            prev ? { ...prev, selectedRecipientIds: remaining } : null
+          );
+        }
+      }
+
+      if (authSession.mode === 'authenticated' && isBackendApiConfigured) {
+        if (isEffectivelyOffline) {
+          queueOfflineWrite(
+            'contact_delete',
+            `contact_del_${contactId}`,
+            { id: contactId },
+            'Remove emergency contact'
+          );
+        } else {
+          await deleteOwnerContactApi(contactId).catch(() => {
+            queueOfflineWrite(
+              'contact_delete',
+              `contact_del_${contactId}`,
+              { id: contactId },
+              'Remove emergency contact'
+            );
+          });
+        }
+      }
+    },
+    [
+      shareSession,
+      stopAndRevokeLocationShare,
+      authSession.mode,
+      isEffectivelyOffline,
+      queueOfflineWrite,
+    ]
+  );
+
+  const respondToIncomingInvitation = useCallback(
+    async (contactId: string, decision: 'accepted' | 'declined') => {
+      if (authSession.mode !== 'authenticated' || !isBackendApiConfigured) {
+        throw new Error('Sign in with a configured backend to respond to invitations.');
+      }
+      if (!authSession.emailVerified) {
+        throw new Error(
+          'Verify your email address first before accepting family invitations.'
+        );
+      }
+      const updated = await respondToIncomingInvitationApi(contactId, decision);
+      setIncomingInvitations((prev) =>
+        prev.map((inv) => (inv.contactId === contactId ? updated : inv))
+      );
+      showToast(
+        decision === 'accepted' ? 'Invitation Accepted' : 'Invitation Declined',
+        decision === 'accepted'
+          ? `Connected with ${updated.ownerName} for future consented shares.`
+          : `Declined invitation from ${updated.ownerName}.`,
+        'info'
+      );
+    },
+    [authSession.mode, authSession.emailVerified, showToast]
+  );
+
+  const refreshSharedWithMe = useCallback(async () => {
+    if (
+      authSession.mode !== 'authenticated' ||
+      !isBackendApiConfigured ||
+      isEffectivelyOffline
+    ) {
+      return;
+    }
+    try {
+      const shares = await fetchSharedWithMeApi();
+      setSharedWithMe(shares);
+    } catch {
+      // Keep prior state
+    }
+  }, [authSession.mode, isEffectivelyOffline]);
+
+  const startConsentLocationShare = useCallback(
+    async (params: {
+      selectedRecipientIds: string[];
+      durationHours: number;
+      consentConfirmed: boolean;
+    }) => {
+      if (authSession.mode !== 'authenticated') {
+        throw new Error('Sign in to start live in-app GPS sharing.');
+      }
+      if (!isBackendApiConfigured) {
+        throw new Error('Configure EXPO_PUBLIC_API_BASE_URL for live GPS sharing.');
+      }
+      if (isEffectivelyOffline) {
+        throw new Error('Cannot start live GPS sharing while offline.');
+      }
+      if (dataSourceMode === 'demo') {
+        throw new Error('Live GPS sharing is disabled in Demonstration Mode.');
+      }
+      if (!params.consentConfirmed) {
+        throw new Error('Explicit consent confirmation is required.');
+      }
+      if (params.selectedRecipientIds.length === 0) {
+        throw new Error('Select at least one accepted app contact.');
+      }
+
+      const selectedContacts = contacts.filter((c) =>
+        params.selectedRecipientIds.includes(c.id)
+      );
+      const nonEligible = selectedContacts.filter(
+        (c) => !c.isAppUser || c.inviteStatus !== 'accepted' || !c.linkedUserUid
+      );
+      if (nonEligible.length > 0) {
+        throw new Error(
+          `Only app contacts with independently accepted invitations can receive live GPS shares.`
+        );
+      }
+      if (!currentLocation || currentLocation.source !== 'gps') {
+        throw new Error(
+          'Live GPS sharing requires a real device GPS fix (manual/demo points cannot be shared).'
+        );
+      }
+
+      const perm = await Location.getForegroundPermissionsAsync().catch(() => ({
+        status: 'denied',
+      }));
+      if (perm.status !== 'granted') {
+        setGpsPermission('denied');
+        throw new Error('Foreground GPS permission is required.');
+      }
+
+      const clampedHours = Math.max(1, Math.min(24, params.durationHours));
+      const created = await startLocationShareApi({
+        selectedRecipientIds: selectedContacts.map((c) => c.id),
+        durationHours: clampedHours,
+        consentConfirmed: true,
+        initialPoint: { lat: currentLocation.lat, lng: currentLocation.lng },
+        destinationName: activeRoute?.targetCenter.name ?? null,
+      });
+
+      setShareSession(created);
+      stopGpsWatch();
+      try {
+        const sub = await Location.watchPositionAsync(
+          {
+            accuracy: Location.Accuracy.Balanced,
+            timeInterval: 15_000,
+            distanceInterval: 20,
+          },
+          (loc) => {
+            const pt: GeoPoint = {
+              lat: Number(loc.coords.latitude.toFixed(6)),
+              lng: Number(loc.coords.longitude.toFixed(6)),
+            };
+            const ts = new Date().toISOString();
+            setCurrentLocation({
+              ...pt,
+              accuracyMeters:
+                loc.coords.accuracy !== null ? Math.round(loc.coords.accuracy) : null,
+              source: 'gps',
+              label: 'Device GPS Fix (Live)',
+              updatedAt: ts,
+            });
+            setShareSession((prev) =>
+              prev && prev.active && !prev.revokedAt
+                ? { ...prev, lastSharedPoint: pt, lastSharedAt: ts }
+                : prev
+            );
+            pushLiveLocationPointApi(
+              created.id,
+              pt,
+              activeRoute?.targetCenter.name ?? null
+            ).catch(() => {});
+          }
+        );
+        gpsWatchSubRef.current = sub;
+        setIsLiveGpsWatchActive(true);
+      } catch {
+        setIsLiveGpsWatchActive(false);
+      }
+
       const now = new Date().toISOString();
-      let targetName = '';
+      setContactLogs((prev) =>
+        [
+          ...selectedContacts.map((ct) => ({
+            id: `log_${Date.now()}_${ct.id}`,
+            contactId: ct.id,
+            contactName: ct.name,
+            phone: ct.phone,
+            channel: 'in_app_share' as const,
+            outcome: 'confirmed_backend' as const,
+            summary: `Live GPS share authorized until ${new Date(
+              created.expiresAt
+            ).toLocaleTimeString()}.`,
+            createdAt: now,
+          })),
+          ...prev,
+        ].slice(0, 40)
+      );
+      showToast('Live GPS Sharing Active', `Expires at ${new Date(created.expiresAt).toLocaleTimeString()}.`, 'info');
+    },
+    [
+      authSession.mode,
+      isEffectivelyOffline,
+      dataSourceMode,
+      contacts,
+      currentLocation,
+      activeRoute,
+      stopGpsWatch,
+      showToast,
+    ]
+  );
+
+  const composeSmsLocationUpdate = useCallback(
+    async (params: {
+      recipientIds: string[];
+      statusLabel: string;
+      includeCoordinates: boolean;
+      note?: string;
+    }) => {
+      const recipients = contacts.filter((c) => params.recipientIds.includes(c.id));
+      if (recipients.length === 0) {
+        showToast('Select Contacts', 'Choose at least one contact first.', 'warning');
+        return;
+      }
+      const smsText = buildConsentShareSmsText({
+        senderName: profile.fullName || 'e-Likas User',
+        statusLabel: params.statusLabel,
+        location: params.includeCoordinates && currentLocation ? currentLocation : null,
+        destinationName: activeRoute?.targetCenter.name ?? null,
+        note: params.note,
+      });
+
+      const res = await composeSmsToContacts(
+        recipients.map((r) => r.phone),
+        smsText
+      );
+      const now = new Date().toISOString();
+      setContactLogs((prev) =>
+        [
+          ...recipients.map((ct) => ({
+            id: `sms_${Date.now()}_${ct.id}`,
+            contactId: ct.id,
+            contactName: ct.name,
+            phone: ct.phone,
+            channel: 'sms_compose' as const,
+            outcome: res.outcome,
+            summary: `${res.summary} Draft: "${smsText}"`,
+            createdAt: now,
+          })),
+          ...prev,
+        ].slice(0, 40)
+      );
+      showToast(
+        res.outcome === 'composer_opened'
+          ? 'SMS Composer Opened'
+          : res.outcome === 'cancelled'
+          ? 'SMS Cancelled'
+          : 'SMS Unavailable',
+        res.summary,
+        res.outcome === 'composer_opened' ? 'info' : 'warning'
+      );
+    },
+    [contacts, profile.fullName, currentLocation, activeRoute, showToast]
+  );
+
+  const submitPersonalCheckIn = useCallback(
+    async (params: {
+      status: SafetyStatus;
+      centerId: string | null;
+      includeLocationConsent: boolean;
+      note: string;
+      notifyContactIds: string[];
+      composeSmsForContacts: boolean;
+    }): Promise<PersonalCheckIn> => {
+      const now = new Date().toISOString();
+      const center = centers.find((c) => c.id === params.centerId) ?? null;
+
+      const attachedLocation: GeoPoint | null =
+        params.includeLocationConsent && currentLocation
+          ? { lat: currentLocation.lat, lng: currentLocation.lng }
+          : null;
+
+      const record: PersonalCheckIn = {
+        id: `ci_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        ownerUid: authSession.uid,
+        status: params.status,
+        centerId: center?.id ?? null,
+        centerName: center?.name ?? null,
+        includeLocationConsent: params.includeLocationConsent,
+        location: attachedLocation,
+        note: params.note.trim(),
+        notifiedContactIds: params.notifyContactIds,
+        syncStatus:
+          authSession.mode === 'authenticated' && isBackendApiConfigured
+            ? 'pending_sync'
+            : 'local_only',
+        createdAt: now,
+        updatedAt: now,
+      };
+
+      if (authSession.mode === 'authenticated' && isBackendApiConfigured) {
+        const idemKey = `checkin_${record.id}`;
+        if (isEffectivelyOffline) {
+          queueOfflineWrite(
+            'check_in_create',
+            idemKey,
+            record as unknown as Record<string, unknown>,
+            `Check-in (${record.status.toUpperCase()})`
+          );
+          record.syncStatus = 'pending_sync';
+        } else {
+          try {
+            const resp = await createCheckInApi(record, idemKey);
+            record.syncStatus = 'synced';
+            if (resp.pushSubmission.submittedTicketCount > 0) {
+              setContactLogs((prev) => [
+                {
+                  id: `ci_notif_${Date.now()}`,
+                  contactId: 'backend_check_in',
+                  contactName: `${resp.pushSubmission.submittedTicketCount} push ticket(s)`,
+                  phone: '',
+                  channel: 'in_app_share',
+                  outcome: 'confirmed_backend',
+                  summary: `Submitted ${resp.pushSubmission.submittedTicketCount} Expo push ticket(s) (device delivery pending receipt).`,
+                  createdAt: now,
+                },
+                ...prev,
+              ]);
+            }
+          } catch {
+            queueOfflineWrite(
+              'check_in_create',
+              idemKey,
+              record as unknown as Record<string, unknown>,
+              `Check-in (${record.status.toUpperCase()})`
+            );
+            record.syncStatus = 'pending_sync';
+          }
+        }
+      }
+
+      setCheckIns((prev) => [record, ...prev]);
+
+      if (params.composeSmsForContacts && params.notifyContactIds.length > 0) {
+        await composeSmsLocationUpdate({
+          recipientIds: params.notifyContactIds,
+          statusLabel:
+            params.status === 'safe'
+              ? `MARKED AS SAFE${center ? ` at ${center.name}` : ''}`
+              : params.status.replace('_', ' ').toUpperCase(),
+          includeCoordinates: params.includeLocationConsent,
+          note: params.note,
+        });
+      }
+
+      showToast(
+        params.status === 'safe' ? 'Marked as Safe' : 'Status Recorded',
+        'Saved to personal history. Hazard monitoring remains active.',
+        'info'
+      );
+      return record;
+    },
+    [
+      centers,
+      currentLocation,
+      authSession.uid,
+      authSession.mode,
+      isEffectivelyOffline,
+      queueOfflineWrite,
+      composeSmsLocationUpdate,
+      showToast,
+    ]
+  );
+
+  const updatePersonalCheckIn = useCallback(
+    async (
+      checkInId: string,
+      updates: {
+        status?: SafetyStatus;
+        note?: string;
+        includeLocationConsent?: boolean;
+      }
+    ) => {
+      const now = new Date().toISOString();
+      let updatedRecord: PersonalCheckIn | null = null;
+
       setCheckIns((prev) =>
         prev.map((item) => {
           if (item.id !== checkInId) return item;
-          targetName = item.civilianName;
-          const updated: CheckInRecord = {
+          const nextConsent =
+            updates.includeLocationConsent ?? item.includeLocationConsent;
+          updatedRecord = {
             ...item,
-            sarDispatched: true,
-            sarTeamAssigned: teamName,
+            status: updates.status ?? item.status,
+            note: updates.note !== undefined ? updates.note.trim() : item.note,
+            includeLocationConsent: nextConsent,
+            location: nextConsent ? item.location : null,
+            syncStatus:
+              authSession.mode === 'authenticated' && isBackendApiConfigured
+                ? isEffectivelyOffline
+                  ? 'pending_sync'
+                  : item.syncStatus
+                : 'local_only',
             updatedAt: now,
           };
-          pushCheckInToFirestore(updated);
-          return updated;
+          return updatedRecord;
         })
       );
-      showToast(
-        'SAR Rescue Team Dispatched',
-        `${teamName} assigned to assist ${targetName || 'civilian'}.`,
-        'warning'
-      );
+
+      if (
+        updatedRecord &&
+        authSession.mode === 'authenticated' &&
+        isBackendApiConfigured
+      ) {
+        const rec: PersonalCheckIn = updatedRecord;
+        if (isEffectivelyOffline) {
+          queueOfflineWrite(
+            'check_in_update',
+            `checkin_upd_${rec.id}`,
+            rec as unknown as Record<string, unknown>,
+            `Update check-in (${rec.status.toUpperCase()})`
+          );
+        } else {
+          await updateCheckInApi(rec.id, {
+            status: rec.status,
+            note: rec.note,
+            includeLocationConsent: rec.includeLocationConsent,
+          })
+            .then(() => {
+              setCheckIns((prev) =>
+                prev.map((c) =>
+                  c.id === rec.id ? { ...c, syncStatus: 'synced' } : c
+                )
+              );
+            })
+            .catch(() => {
+              queueOfflineWrite(
+                'check_in_update',
+                `checkin_upd_${rec.id}`,
+                rec as unknown as Record<string, unknown>,
+                `Update check-in (${rec.status.toUpperCase()})`
+              );
+            });
+        }
+      }
+      showToast('Check-In Updated', 'Personal history updated.', 'info');
     },
-    [showToast]
+    [authSession.mode, isEffectivelyOffline, queueOfflineWrite, showToast]
   );
 
   const value: ELikasContextValue = {
-    hasCompletedLaunch,
-    activeRole,
-    firebaseReady: isFirebaseConfigured,
-    isOfflineMode,
-    offlineCachedAt,
-    syncQueue,
+    isHydrated,
+    hydratedUid,
+    hasCompletedOnboarding,
+    authSession,
+    firebaseConfigured: isFirebaseConfigured,
+    backendConfigured: isBackendApiConfigured,
+    storageSecurityNotice:
+      Platform.OS === 'web'
+        ? WEB_SENSITIVE_STORAGE_NOTICE
+        : 'Sensitive civilian records are protected using Expo SecureStore (Keychain/Keystore) and never downgraded to plaintext.',
+    storageError,
+    dataSourceMode,
+    deviceOnline,
+    manualOfflineMode,
+    isEffectivelyOffline,
+    liveFeedReachable,
+    lastLiveDataFetchedAt,
+    lastLiveDataError,
+    cacheSavedAt,
+    offlineWriteQueue,
+    isLoadingLiveData,
+    notificationPermission,
+    pushTokenRegistered,
     activeToast,
     dismissToast,
+    gpsPermission,
+    currentLocation,
+    isLiveGpsWatchActive,
     profile,
+    contacts,
+    incomingInvitations,
+    shareSession,
+    sharedWithMe,
+    contactLogs,
+    checkIns,
+    notificationPrefs,
+    hotlines: VERIFIED_CAMARINES_NORTE_HOTLINES,
     roadNodes,
     roadSegments,
     hazards,
     centers,
     alerts,
-    agencyFeed,
-    checkIns,
-    hotlines: CAMARINES_NORTE_HOTLINES,
-    smsLogs,
     activeDisasterType,
-    setActiveDisasterType,
     preferredCenterId,
-    setPreferredCenterId,
-    calculatedRoute,
-    lastRecalculationReason,
+    routeOutcome,
+    activeRoute,
+    routeChangeAssessment,
+    aiInterpretation,
+    isLoadingAi,
     mapLayers,
+    continueAsGuest,
+    signInWithEmail,
+    registerCivilian,
+    sendVerificationEmail,
+    refreshEmailVerification,
+    signOutUser,
+    markOnboardingDone,
+    setDataSourceMode,
+    refreshLiveDisasterData,
+    toggleManualOfflineMode,
+    downloadOfflineCacheNow,
+    flushOfflineWriteQueue,
+    clearCurrentUserCache,
+    requestDeviceGps,
+    setManualReferenceLocation,
+    clearLocationFix,
+    setActiveDisasterType,
+    setPreferredCenterId,
     toggleMapLayer,
-    completeOnboarding,
-    startEmergencyGuestBypass,
-    enterAdminPortal,
-    switchRole,
-    reopenOnboarding,
-    requestLiveGps,
-    setSimulatedLocation,
-    toggleOfflineMode,
-    refreshOfflineCache,
-    toggleAccessibilityMode,
-    updateVulnerabilities,
+    refreshAiInterpretation,
+    acknowledgeRouteChange,
+    simulateDemoRouteHazard,
+    updateCivilianProfile,
+    updateNotificationPrefs,
+    requestNotificationPermissions,
+    markAlertRead,
     addEmergencyContact,
     removeEmergencyContact,
-    toggleLocationSharing,
-    broadcastLocationToFamily,
-    markCivilianSafe,
-    sendSosNeedAssistance,
-    markAlertRead,
-    pullLiveAgencyUpdate,
-    confirmFeedItemAsAlert,
-    dismissFeedItem,
-    updateRoadStatus,
-    updateShelterProfile,
-    issueManualBroadcast,
-    adminConfirmSafeArrival,
-    adminDispatchSar,
+    respondToIncomingInvitation,
+    refreshSharedWithMe,
+    startConsentLocationShare,
+    stopAndRevokeLocationShare,
+    composeSmsLocationUpdate,
+    submitPersonalCheckIn,
+    updatePersonalCheckIn,
   };
 
-  return (
-    <ELikasContext.Provider value={value}>{children}</ELikasContext.Provider>
-  );
+  return <ELikasContext.Provider value={value}>{children}</ELikasContext.Provider>;
 };
 
 export function useELikas(): ELikasContextValue {
   const ctx = useContext(ELikasContext);
-  if (!ctx) {
-    throw new Error('useELikas must be used inside ELikasProvider');
-  }
+  if (!ctx) throw new Error('useELikas must be used within ELikasProvider');
   return ctx;
 }

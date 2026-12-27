@@ -1,78 +1,96 @@
-# e-Likas: AI-Assisted Geo-Mapping Evacuation & LGU Command System
+# e-Likas — Civilian-Only Disaster Evacuation & Safety Application
 
-**Pilot Area:** Province of Camarines Norte, Bicol Region, Philippines (Daet, Bagasbas, Lag-on, Magang, Gahonon, Calasgasan, Alawihao, Pamorangon, Borabod, Mercedes, Basud, Talisay, Vinzons, Labo)
+**Scope:** Exclusively for civilians and families. There is **one user type (Civilian)** — zero admin portals, zero responder accounts, zero rescue dispatch modules, and zero user role fields.
 
-**Platform Stack:** Expo (React Native — Android, iOS & Web) • TypeScript • OpenStreetMap + Leaflet GIS • Firebase (Auth, Firestore, Cloud Messaging) with Automatic Local/Offline Demo Fallback
+**Pilot Area:** Camarines Norte, Philippines (with clear separation between Live Backend Mode and Isolated Demonstration Mode).
 
----
-
-## Implemented Features (All 10 Core Modules)
-
-1. **AI Geo-Mapping Engine (`src/engine/aiRoutingEngine.ts`)**
-   - Real-time GPS tracking (`expo-location`) + Camarines Norte barangay simulation presets.
-   - Multi-factor hazard-aware & terrain-aware Dijkstra pathfinding over a 20-node / 27-segment Camarines Norte road graph.
-   - Evaluates active confirmed hazards (flood, storm surge, fire, heat, earthquake), elevation contours, river bridges, road closures, and vulnerability accessibility — explaining *why* each route and shelter was chosen.
-2. **Real-Time Hazard Detection & Agency Feeds (`src/services/hazardFeedService.ts`)**
-   - PAGASA, PHIVOLCS, and NDRRMC telemetry verification queue in the LGU Admin portal.
-   - Admins review severity and scope before confirming early warnings or escalating to Official Evacuation Orders.
-3. **Nearest Safe Zone / Evacuation Center Locator (`src/screens/civilian/CivilianSheltersTab.tsx`)**
-   - Live Camarines Norte shelter profiles (Agro-Sports Center, Provincial Capitol Open Grounds, Brgy. Lag-on Elevated Hub, Calasgasan Upland Complex, Basud Gym, Talisay Civic Center, Daet Central Elem. School [FULL], Mercedes Coastal Court [CLOSED]).
-   - Filters strictly by operational status (`open`, `full`, `closed`, `damaged`), capacity headroom, disaster certification (e.g., open grounds for earthquakes vs. elevated shelters for floods), and PWD/medical amenities.
-4. **Dynamic Route Recalculation (`src/screens/admin/AdminDashboard.tsx`)**
-   - When an Admin marks any road segment (`flooded`, `collapsed`, `debris_blocked`), the AI immediately recalculates paths for affected evacuees and pushes a high-priority detour alert.
-5. **Offline / Low-Connectivity Mode (`src/services/offlineCacheService.ts`)**
-   - Persists the Camarines Norte GIS road graph, shelters, hazard layers, active route, emergency contacts, and hotline directory via `AsyncStorage`.
-   - Switches Leaflet seamlessly to an **on-device vector map** with zero network requests and queues offline check-ins/SOS alerts for automatic sync on reconnect.
-6. **Hybrid Push Notifications & Geo-Targeted Broadcasts**
-   - Automatic alerts triggered immediately when PAGASA/PHIVOLCS thresholds are crossed; manual geo-targeted broadcasts issued by LGU Admins by municipality & barangay.
-7. **User Location Sharing with Family & Emergency Contacts**
-   - Supports both e-Likas App Users (in-app live map tracking) and Non-App Contacts (periodic SMS GPS links via `expo-sms` + real-time dispatch log). Auto-activates upon Official Evacuation Orders.
-8. **Pre-Loaded Offline Emergency Hotline Directory (Camarines Norte)**
-   - Locally stored, one-tap dial (`tel:`) directory for PDRRMO Camarines Norte, MDRRMO Daet, CNPH, Daet Doctors, LDHMH, BFP, PNP, Barangay PCPs, and 911 — including emergency VHF radio frequencies.
-9. **Vulnerable Population Profiles & Accessible UI Mode**
-   - Captures PWD (mobility/visual/hearing), pregnant, elderly, chronic illness, infant care, and rescue transport flags.
-   - Prioritizes accessible/medical shelters, surfaces aggregate vulnerability counts on the LGU Admin SAR console, and provides a one-tap High-Contrast / Large-Text mode.
-10. **Post-Disaster Check-In & Admin Arrival Confirmation (Phase 3)**
-    - Civilians tap **"Mark as Safe"** (or **"SOS / Need Rescue"**); LGU Admins verify arrivals at evacuation centers (**Admin Confirmed Safe**), instantly relaying verified status to linked emergency contacts and dispatching SAR units to unaccounted/SOS residents.
+> **Safety Disclaimer:** e-Likas supplements — and does not replace — official PAGASA, PHIVOLCS, NDRRMC, and local government emergency advisories and evacuation instructions.
 
 ---
 
-## Quick Start
+## Single Authoritative Architecture
 
-### 1. Run on Web (Desktop LGU Command Dashboard & Mobile Preview)
+| Responsibility | Authoritative Service | Notes |
+| --- | --- | --- |
+| **Civilian Identity** | Firebase Authentication (`src/services/firebaseConfig.ts`) | Real Email/Password sign-in, account creation, email verification (`sendEmailVerification` + status refresh), session restoration, sign-out. Guest mode works offline without signing in or GPS. Passwords are never stored. |
+| **Application Data, Privacy, Sharing & Check-Ins** | Node.js + Express + PostgreSQL Backend (`backend/`) | Single authoritative data backend verified with Firebase Admin SDK (`verifyIdToken`), serving public disaster snapshots, owner profiles, email-verified recipient contact invitations, consent-based location shares, check-in history, Expo push notifications, validated PAGASA CAP 1.2 feed import, and optional AI interpretation. |
+| **Evacuation Routing** | On-Device Deterministic Graph Router (`src/engine/aiRoutingEngine.ts`) | Works online and offline over the local Camarines Norte topology. Strictly separates deterministic routing from optional server-side AI interpretation. Explicit expiry & staleness checks prevent expired/stale roads or centers from reporting low risk. |
+| **Unused Firestore Rules** | `firebase/firestore.rules` | Locked strict deny-all (`allow read, write: if false;`) with zero client Firestore imports or writes so PostgreSQL remains the sole authoritative data store. |
+| **Offline Personal Storage** | `src/services/offlineCacheService.ts` | Native iOS/Android: OS Keychain/Keystore via `expo-secure-store` with per-key serialized writes and zero plaintext downgrade. Web: sensitive personal data kept in memory only; non-sensitive public advisories cached locally. |
+| **Maps** | OpenStreetMap + Leaflet (`ELikasMap.web.tsx`, `ELikasMap.native.tsx`) | Online view honors the [OSM Tile Usage Policy](https://operations.osmfoundation.org/policies/tiles/) and escapes all dynamic markup. Offline view uses local vector geometry with **zero remote scripts or tile fetches** on both web and native. |
+
+---
+
+## All 20 Connected Civilian Screens (Expo Router in `src/app/`)
+
+1. **Splash Screen** (`src/app/index.tsx`)
+2. **Onboarding Screen** (`src/app/onboarding.tsx`)
+3. **Login Screen** (`src/app/login.tsx`)
+4. **Civilian Registration Screen** (`src/app/register.tsx`)
+5. **Civilian Dashboard** (`src/app/(tabs)/index.tsx`)
+6. **Interactive AI Geo-Mapping Screen** (`src/app/(tabs)/map.tsx`)
+7. **Hazard Alerts Screen** (`src/app/(tabs)/alerts.tsx`)
+8. **Evacuation Center Locator** (`src/app/(tabs)/shelters.tsx`)
+9. **Evacuation Center Details** (`src/app/center/[id].tsx`)
+10. **Evacuation Navigation Screen** (`src/app/navigation.tsx`)
+11. **Route Recalculation Alert** (`src/app/route-alert.tsx`)
+12. **Emergency Contact Directory** (`src/app/hotlines.tsx`)
+13. **Family and Location Sharing Screen** (`src/app/(tabs)/family.tsx`)
+14. **Civilian Safety Profile** (`src/app/profile.tsx`)
+15. **Accessibility Settings** (`src/app/accessibility.tsx`)
+16. **Offline Mode Screen / Indicator** (`src/app/offline.tsx`)
+17. **Mark as Safe Screen** (`src/app/mark-safe.tsx`)
+18. **Personal Evacuation History** (`src/app/history.tsx`)
+19. **Notification Settings** (`src/app/notification-settings.tsx`)
+20. **General Settings** (`src/app/settings.tsx`)
+
+---
+
+## Verified Public Emergency Directory Sources
+
+Only verified public listings with source URLs, review dates, and explicit limits are bundled in `src/data/camarinesNorteReference.ts` (a published number is not proof of immediate availability):
+- **Unified 911** (`911`) — [DILG](https://www.dilg.gov.ph/article/one-number-for-all-emergencies-unified-911-to-launch-nationwide-16890)
+- **NDRRMC Disaster Info** (`(02) 8911-1406`) — [eGov eHotlines](https://ehotlines.e.gov.ph/)
+- **Daet Fire Station** (`0920-574-7702`) — [BFP Region V (2025, p. 26)](https://region5.bfp.gov.ph/wp-content/uploads/2025/01/6th-Edition-PBDs_DOG-FOOD-2025.pdf#page=26)
+- **Camarines Norte Provincial Hospital** (`09480212783`) — [PhilHealth Accredited Hospitals Directory (2026-02-28, p. 42)](https://www.philhealth.gov.ph/partners/providers/facilities/accredited/HOSP_022826.pdf#page=42)
+- **Daet Doctors Hospital** (`(054) 875-5592`) — [PhilHealth Accredited Hospitals Directory (2026-02-28, p. 42)](https://www.philhealth.gov.ph/partners/providers/facilities/accredited/HOSP_022826.pdf#page=42)
+
+---
+
+## Installation & Local Setup
+
+### 1. Mobile / Web Client (Expo SDK 58)
 ```bash
-npm run web
+npm install
+cp .env.example .env
+npm run web      # Web preview
+npm start        # Expo Go (Android / iOS)
 ```
 
-### 2. Run on Android / iOS (Expo Go)
+### 2. Authoritative Backend API (Express + PostgreSQL)
 ```bash
+cd backend
+npm install
+cp .env.example .env
+# Apply PostgreSQL migration:
+psql "$DATABASE_URL" -f db/migrations/001_initial_civilian_schema.sql
+npm run build
 npm start
 ```
-Scan the QR code using the **Expo Go** app on Android or iOS.
 
-### 3. Run Automated AI Routing Engine Verification
+### 3. Validation, Lint, Typecheck & Automated Tests
 ```bash
-node scripts/testAiEngine.mts
+npm run typecheck
+npm run lint
+npm test
+cd backend && npm run typecheck && npm test
 ```
 
 ---
 
-## Connecting Live Firebase (Auth + Firestore + FCM)
+## Documentation Index
 
-By default, e-Likas runs in **Demo + Offline Sync Mode** with realistic Camarines Norte data so all features work immediately without API keys.
-
-To connect your own live Firebase project:
-1. Copy `.env.example` to `.env` and fill in your Firebase Web App credentials (`EXPO_PUBLIC_FIREBASE_*`).
-2. Deploy the included production-hardened security rules (`firebase/firestore.rules`) and composite indexes (`firebase/firestore.indexes.json`):
-   ```bash
-   npx -y firebase-tools@latest use <YOUR_PROJECT_ID>
-   npx -y firebase-tools@latest deploy --only firestore:rules,firestore:indexes,auth
-   ```
-3. Grant LGU Admin privileges via Firebase Auth Custom Claims (`admin: true`) using the Firebase Admin SDK so civilians cannot self-escalate permissions.
-
----
-
-## Sustainable Development Goals (SDGs) Addressed
-- **SDG 11 (Target 11.5):** Significantly reduce disaster-related casualties and protect vulnerable populations in disaster-prone communities.
-- **SDG 13:** Strengthen community resilience and adaptive capacity against climate-intensified typhoons, floods, storm surges, and extreme heat.
-- **SDG 9:** Apply AI and open GIS geo-mapping innovation to public safety and emergency response infrastructure.
+- **Backend API & Agency Integration:** [docs/API.md](./docs/API.md)
+- **Database Schema, Migrations & Owner-Only Security:** [docs/DATABASE.md](./docs/DATABASE.md)
+- **Functional & Regression Testing:** [docs/TESTING.md](./docs/TESTING.md)
+- **Deployment & Known Limitations:** [docs/DEPLOYMENT_AND_LIMITATIONS.md](./docs/DEPLOYMENT_AND_LIMITATIONS.md)
