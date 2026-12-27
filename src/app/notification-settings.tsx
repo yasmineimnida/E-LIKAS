@@ -10,15 +10,13 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { Badge, SectionCard } from '../components/CommonUI';
 import { useELikas } from '../context/ELikasContext';
-import { COLORS, RADIUS, scaledFont, SPACING } from '../theme/tokens';
+import { COLORS, RADIUS, scaledFont, SPACING, touchMinHeight } from '../theme/tokens';
 import type { NotificationPreferences } from '../types/models';
 
 const RADIUS_CHOICES = [5, 10, 25, 50];
 
 /**
  * Screen 19: Notification Settings
- * Lets civilians configure non-critical alert categories and monitoring radius
- * while keeping critical safety notifications permanently enabled.
  */
 export default function NotificationSettingsScreen() {
   const {
@@ -31,6 +29,7 @@ export default function NotificationSettingsScreen() {
   } = useELikas();
 
   const prefs = profile.accessibilityPrefs;
+  const minH = touchMinHeight(prefs);
 
   const toggle = (
     key: keyof Omit<
@@ -42,73 +41,90 @@ export default function NotificationSettingsScreen() {
     updateNotificationPrefs({ [key]: val });
   };
 
+  const permLabel =
+    notificationPermission === 'granted'
+      ? 'Enabled'
+      : notificationPermission === 'denied'
+      ? 'Denied'
+      : notificationPermission === 'unavailable'
+      ? 'Unavailable'
+      : 'Not set';
+
   return (
     <ScrollView style={styles.page} contentContainerStyle={styles.content}>
-      <SectionCard accessibilityPrefs={prefs} style={{ gap: 10 }}>
+      <SectionCard accessibilityPrefs={prefs} style={{ gap: 12 }}>
         <View style={styles.rowBetween}>
           <Text style={[styles.title, { fontSize: scaledFont(17, prefs) }]}>
-            Notification Delivery &amp; Permissions
+            Alert permissions
           </Text>
           <Badge
-            label={notificationPermission.toUpperCase()}
+            label={permLabel}
             color={notificationPermission === 'granted' ? COLORS.safe : COLORS.warning}
             bg={notificationPermission === 'granted' ? COLORS.safeBg : COLORS.warningBg}
           />
         </View>
         <Text style={styles.subText}>
-          Push token registration: {pushTokenRegistered ? 'Registered Expo push token with backend (automatically unregistered on sign-out)' : 'Local notifications only (sign in + backend + EXPO_PUBLIC_EAS_PROJECT_ID required for remote Expo push)'}
+          {pushTokenRegistered
+            ? 'Remote push alerts are registered for this device and cleared automatically when you sign out.'
+            : 'Local alerts work on this device once enabled. Remote push requires signing in on a supported phone.'}
         </Text>
         <TouchableOpacity
-          style={styles.primaryBtn}
+          style={[styles.primaryBtn, { minHeight: minH }]}
           onPress={requestNotificationPermissions}
         >
-          <Ionicons name="notifications" size={16} color="#FFFFFF" />
-          <Text style={styles.btnText}>Enable / Verify Notification Permission</Text>
+          <Ionicons name="notifications-outline" size={18} color="#FFFFFF" />
+          <Text style={styles.btnText}>
+            {notificationPermission === 'granted'
+              ? 'Check alert permission'
+              : 'Enable disaster alerts'}
+          </Text>
         </TouchableOpacity>
       </SectionCard>
 
-      <SectionCard accessibilityPrefs={prefs} style={{ gap: 10 }}>
+      <SectionCard accessibilityPrefs={prefs} style={{ gap: 12 }}>
         <View style={styles.lockedRow}>
-          <Ionicons name="lock-closed" size={20} color={COLORS.danger} />
+          <Ionicons name="lock-closed-outline" size={20} color={COLORS.danger} />
           <View style={{ flex: 1 }}>
             <Text style={styles.lockedTitle}>
-              Critical Safety Alerts &amp; Official Evacuation Orders
+              Critical safety &amp; evacuation orders
             </Text>
             <Text style={styles.subText}>
-              Always enabled so life-critical alerts are never muted accidentally.
+              Always kept on so urgent evacuation warnings are never muted.
             </Text>
           </View>
           <Switch value disabled trackColor={{ false: COLORS.danger, true: COLORS.danger }} />
         </View>
 
-        <Text style={styles.label}>Geographical Monitoring Radius</Text>
-        <View style={styles.rowGap}>
-          {RADIUS_CHOICES.map((km) => {
-            const on = notificationPrefs.monitoringRadiusKm === km;
-            return (
-              <TouchableOpacity
-                key={km}
-                style={[styles.pill, on && styles.pillOn]}
-                onPress={() => updateNotificationPrefs({ monitoringRadiusKm: km })}
-              >
-                <Text style={[styles.pillText, on && { color: '#FFFFFF' }]}>
-                  {km} km
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
+        <View style={{ gap: 8 }}>
+          <Text style={styles.label}>Monitoring radius</Text>
+          <View style={styles.rowGap}>
+            {RADIUS_CHOICES.map((km) => {
+              const on = notificationPrefs.monitoringRadiusKm === km;
+              return (
+                <TouchableOpacity
+                  key={km}
+                  style={[styles.pill, on && styles.pillOn]}
+                  onPress={() => updateNotificationPrefs({ monitoringRadiusKm: km })}
+                >
+                  <Text style={[styles.pillText, on && styles.pillTextOn]}>
+                    {km} km
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
         </View>
 
         {(
           [
-            ['typhoonAlerts', 'Typhoon Bulletins'],
-            ['floodWarnings', 'Flood Warnings'],
-            ['earthquakeAlerts', 'Earthquake Alerts'],
-            ['volcanicAdvisories', 'Volcanic Activity Advisories'],
-            ['extremeHeatWarnings', 'Extreme Heat Warnings'],
-            ['evacuationAdvisories', 'Evacuation Advisories'],
-            ['routeSafetyWarnings', 'Route Safety Warnings'],
-            ['allClearAnnouncements', 'All-Clear Announcements'],
+            ['typhoonAlerts', 'Typhoon bulletins'],
+            ['floodWarnings', 'Flood warnings'],
+            ['earthquakeAlerts', 'Earthquake alerts'],
+            ['volcanicAdvisories', 'Volcanic advisories'],
+            ['extremeHeatWarnings', 'Extreme heat warnings'],
+            ['evacuationAdvisories', 'Evacuation advisories'],
+            ['routeSafetyWarnings', 'Route safety warnings'],
+            ['allClearAnnouncements', 'All-clear announcements'],
           ] as [
             keyof Omit<
               NotificationPreferences,
@@ -118,13 +134,13 @@ export default function NotificationSettingsScreen() {
           ][]
         ).map(([key, label]) => (
           <View key={key} style={styles.rowItem}>
-            <Text style={[styles.itemLabel, { fontSize: scaledFont(13, prefs) }]}>
+            <Text style={[styles.itemLabel, { fontSize: scaledFont(14, prefs) }]}>
               {label}
             </Text>
             <Switch
               value={notificationPrefs[key]}
               onValueChange={(v) => toggle(key, v)}
-              trackColor={{ false: COLORS.borderStrong, true: COLORS.navy900 }}
+              trackColor={{ false: COLORS.borderStrong, true: COLORS.primary }}
             />
           </View>
         ))}
@@ -135,50 +151,58 @@ export default function NotificationSettingsScreen() {
 
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: COLORS.bg },
-  content: { padding: SPACING.md, paddingBottom: 40, gap: 12, maxWidth: 740, width: '100%', alignSelf: 'center' },
+  content: {
+    padding: SPACING.lg,
+    paddingBottom: 40,
+    gap: 14,
+    maxWidth: 740,
+    width: '100%',
+    alignSelf: 'center',
+  },
   rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   rowGap: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
-  title: { fontWeight: '900', color: COLORS.textPrimary },
-  subText: { fontSize: 12, color: COLORS.textSecondary, lineHeight: 17 },
-  label: { fontSize: 12, fontWeight: '800', color: COLORS.textPrimary },
+  title: { fontWeight: '700', color: COLORS.textPrimary },
+  subText: { fontSize: 13, color: COLORS.textSecondary, lineHeight: 19 },
+  label: { fontSize: 13, fontWeight: '600', color: COLORS.textPrimary },
   primaryBtn: {
-    backgroundColor: COLORS.navy900,
-    paddingVertical: 12,
+    backgroundColor: COLORS.primaryDark,
     borderRadius: RADIUS.md,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
+    gap: 8,
+    paddingHorizontal: 16,
   },
-  btnText: { color: '#FFFFFF', fontSize: 13, fontWeight: '800' },
+  btnText: { color: '#FFFFFF', fontSize: 15, fontWeight: '600' },
   lockedRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 12,
     backgroundColor: COLORS.dangerBg,
-    borderColor: COLORS.dangerBorder,
-    borderWidth: 1,
     borderRadius: RADIUS.md,
-    padding: 11,
+    padding: 14,
   },
-  lockedTitle: { fontSize: 13, fontWeight: '800', color: COLORS.danger },
+  lockedTitle: { fontSize: 14, fontWeight: '700', color: COLORS.danger },
   pill: {
-    paddingHorizontal: 12,
-    paddingVertical: 7,
+    minHeight: 38,
+    paddingHorizontal: 14,
     borderRadius: RADIUS.pill,
     borderWidth: 1,
     borderColor: COLORS.borderStrong,
-    backgroundColor: COLORS.surfaceMuted,
+    backgroundColor: COLORS.surface,
+    justifyContent: 'center',
   },
-  pillOn: { backgroundColor: COLORS.navy900, borderColor: COLORS.navy900 },
-  pillText: { fontSize: 12, fontWeight: '700', color: COLORS.textSecondary },
+  pillOn: { backgroundColor: COLORS.primaryDark, borderColor: COLORS.primaryDark },
+  pillText: { fontSize: 13, fontWeight: '600', color: COLORS.textSecondary },
+  pillTextOn: { color: '#FFFFFF' },
   rowItem: {
+    minHeight: 48,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingVertical: 8,
+    paddingVertical: 6,
     borderTopWidth: 1,
     borderTopColor: COLORS.border,
   },
-  itemLabel: { fontWeight: '700', color: COLORS.textPrimary },
+  itemLabel: { fontWeight: '600', color: COLORS.textPrimary },
 });

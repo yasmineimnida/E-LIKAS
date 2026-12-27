@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React from 'react';
 import {
+  Image,
   ScrollView,
   StyleSheet,
   Text,
@@ -9,270 +10,379 @@ import {
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { SafetyDisclaimerCard, SectionCard } from '../components/CommonUI';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { BrandWordmark } from '../components/CommonUI';
 import { useELikas } from '../context/ELikasContext';
-import { COLORS, RADIUS, SPACING } from '../theme/tokens';
+import { COLORS, OFFICIAL_SAFETY_DISCLAIMER, RADIUS } from '../theme/tokens';
+
+const coastalRouteHero = require('../../assets/coastal-route.png');
 
 /**
- * Screen 2: Civilian Onboarding Screen (Phase 1)
- * Explains e-Likas civilian-only mission, requests optional GPS & notification
- * permissions, offers offline map pre-caching, and provides Guest, Register,
- * and Sign In entry paths without requiring credentials or GPS.
+ * Screen 2: Welcome Screen
+ * - Phone (<860px): Edge-to-edge 3:2 coastal-route hero with an elevated white sheet,
+ *   compact teal mark + wordmark, strong 34pt headline, one concise sentence,
+ *   full-width dark teal Continue as guest CTA, Sign in & Create account paths,
+ *   and a one-tap Try demo link — all immediately reachable at 390px.
+ * - Wide web (>=860px): Balanced split layout with hero image left and compact action column right.
  */
 export default function OnboardingScreen() {
   const router = useRouter();
-  const { width } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
   const isWide = width >= 860;
-  const {
-    gpsPermission,
-    notificationPermission,
-    cacheSavedAt,
-    requestDeviceGps,
-    requestNotificationPermissions,
-    downloadOfflineCacheNow,
-    continueAsGuest,
-  } = useELikas();
+  const isNarrow = width < 360;
+  const isShortWide = isWide && height < 660;
+  const { continueAsGuest, enterDemoMode } = useELikas();
 
-  const [caching, setCaching] = useState(false);
-
-  const handleCacheMap = async () => {
-    setCaching(true);
+  const goHomeCleanly = () => {
     try {
-      await downloadOfflineCacheNow();
-    } finally {
-      setCaching(false);
+      if (router.canDismiss()) {
+        router.dismissAll();
+      }
+    } catch {
+      // Safe no-op when already at root
     }
+    router.replace('/(tabs)');
   };
 
-  return (
-    <ScrollView
-      style={styles.page}
-      contentContainerStyle={[styles.content, isWide && styles.contentWide]}
+  const handleGuest = async () => {
+    await continueAsGuest(false);
+    goHomeCleanly();
+  };
+
+  const handleTryDemo = async () => {
+    await enterDemoMode();
+    goHomeCleanly();
+  };
+
+  const actionContent = (
+    <View
+      style={[
+        styles.copyBlock,
+        isWide && styles.copyBlockWide,
+        isShortWide && styles.copyBlockShort,
+      ]}
     >
-      <View style={styles.hero}>
-        <View style={styles.brandRow}>
-          <Ionicons name="navigate-circle" size={32} color="#34D399" />
-          <View style={{ flex: 1 }}>
-            <Text style={styles.brandTitle}>e-Likas</Text>
-            <Text style={styles.brandTag}>CIVILIAN SAFETY &amp; EVACUATION APP</Text>
-          </View>
-        </View>
-        <Text style={styles.heroHeadline}>
-          Hazard-avoiding evacuation routes and verified emergency hotlines for civilians.
+      <BrandWordmark size="md" />
+
+      <View style={styles.headlineWrap}>
+        <Text
+          style={[
+            styles.headline,
+            isWide && styles.headlineWide,
+            isShortWide && styles.headlineShort,
+          ]}
+        >
+          Find your way to safety.
+        </Text>
+        <Text style={styles.subtitle}>
+          Hazard-aware evacuation routes, nearby shelters, and family check-ins—online or offline.
         </Text>
       </View>
 
-      {/* Primary Entry Paths — visible immediately at 390×844 without scrolling */}
-      <SectionCard style={{ gap: 10 }}>
-        <Text style={styles.sectionTitle}>Start Immediately</Text>
-
+      <View style={[styles.actions, isShortWide && { gap: 10 }]}>
         <TouchableOpacity
-          style={styles.guestBtn}
-          onPress={async () => {
-            await continueAsGuest(false);
-            router.replace('/(tabs)');
-          }}
+          style={styles.primaryBtn}
+          onPress={handleGuest}
+          activeOpacity={0.9}
         >
-          <Ionicons name="shield-checkmark" size={20} color={COLORS.safe} />
-          <View style={{ flex: 1 }}>
-            <Text style={styles.guestTitle}>
-              Continue as Guest (No Account or GPS Required)
-            </Text>
-            <Text style={styles.guestSub}>
-              Offline hotlines, cached maps, and manual planning without signing in.
-            </Text>
-          </View>
-          <Ionicons name="chevron-forward" size={18} color={COLORS.safe} />
+          <Text style={styles.primaryBtnText}>Continue as guest</Text>
+          <Ionicons name="arrow-forward" size={19} color="#FFFFFF" />
         </TouchableOpacity>
 
-        <TouchableOpacity
-          style={styles.demoBtn}
-          onPress={async () => {
-            await continueAsGuest(true);
-            router.replace('/(tabs)');
-          }}
-        >
-          <Ionicons name="flask" size={18} color={COLORS.violet} />
-          <View style={{ flex: 1 }}>
-            <Text style={styles.demoTitle}>
-              Try Isolated Demonstration Mode
-            </Text>
-            <Text style={styles.guestSub}>
-              Clearly labeled sample Camarines Norte hazards, shelters, and rerouting.
-            </Text>
-          </View>
-          <Ionicons name="chevron-forward" size={18} color={COLORS.violet} />
-        </TouchableOpacity>
-
-        <View style={styles.divider} />
-
-        <View style={styles.authRow}>
+        <View style={[styles.authRow, isNarrow && { gap: 8 }]}>
           <TouchableOpacity
-            style={[styles.primaryBtn, { flex: 1 }]}
-            onPress={() => router.push('/register')}
-          >
-            <Ionicons name="person-add" size={18} color="#FFFFFF" />
-            <Text style={styles.primaryBtnText}>Create Account</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={[styles.secondaryBtn, { flex: 1 }]}
+            style={[styles.secondaryBtn, isNarrow && styles.secondaryBtnNarrow]}
             onPress={() => router.push('/login')}
+            activeOpacity={0.85}
           >
-            <Ionicons name="log-in" size={18} color={COLORS.navy900} />
-            <Text style={styles.secondaryBtnText}>Sign In</Text>
-          </TouchableOpacity>
-        </View>
-      </SectionCard>
-
-      {/* Permission & Offline Readiness Setup */}
-      <SectionCard style={{ gap: 12 }}>
-        <Text style={styles.sectionTitle}>Optional Pre-Disaster Readiness</Text>
-        <Text style={styles.sectionSub}>
-          You can skip any permission below and still browse emergency hotlines,
-          shelters, and manual evacuation planning.
-        </Text>
-
-        <View style={styles.permRow}>
-          <Ionicons name="locate" size={22} color={COLORS.info} />
-          <View style={{ flex: 1 }}>
-            <Text style={styles.permTitle}>Device GPS Location</Text>
-            <Text style={styles.permSub}>
-              Status: {gpsPermission.toUpperCase()} — Used to calculate safe routes from your
-              real location. Never fabricated if denied.
-            </Text>
-          </View>
-          <TouchableOpacity style={styles.permBtn} onPress={requestDeviceGps}>
-            <Text style={styles.permBtnText}>
-              {gpsPermission === 'granted' ? 'Locked' : 'Allow GPS'}
+            <Text
+              style={[styles.secondaryBtnText, isNarrow && styles.secondaryBtnTextNarrow]}
+              numberOfLines={1}
+            >
+              Sign in
             </Text>
           </TouchableOpacity>
-        </View>
 
-        <View style={styles.permRow}>
-          <Ionicons name="notifications" size={22} color={COLORS.warning} />
-          <View style={{ flex: 1 }}>
-            <Text style={styles.permTitle}>Disaster Safety Alerts</Text>
-            <Text style={styles.permSub}>
-              Status: {notificationPermission.toUpperCase()} — Receive location-relevant hazard
-              and route safety alerts.
-            </Text>
-          </View>
           <TouchableOpacity
-            style={styles.permBtn}
-            onPress={requestNotificationPermissions}
+            style={[styles.secondaryBtn, isNarrow && styles.secondaryBtnNarrow]}
+            onPress={() => router.push('/register')}
+            activeOpacity={0.85}
           >
-            <Text style={styles.permBtnText}>
-              {notificationPermission === 'granted' ? 'Enabled' : 'Enable'}
+            <Text
+              style={[styles.secondaryBtnText, isNarrow && styles.secondaryBtnTextNarrow]}
+              numberOfLines={1}
+            >
+              Create account
             </Text>
           </TouchableOpacity>
         </View>
 
-        <View style={styles.permRow}>
-          <Ionicons name="download" size={22} color={COLORS.safe} />
-          <View style={{ flex: 1 }}>
-            <Text style={styles.permTitle}>Offline Camarines Norte Map &amp; Hotlines</Text>
-            <Text style={styles.permSub}>
-              {cacheSavedAt
-                ? `Cached locally at ${new Date(cacheSavedAt).toLocaleTimeString()}`
-                : 'Pre-save road network and verified emergency hotlines for low-connectivity outages.'}
-            </Text>
+        <TouchableOpacity
+          style={styles.demoLink}
+          onPress={handleTryDemo}
+          activeOpacity={0.75}
+        >
+          <Ionicons name="play-circle-outline" size={19} color={COLORS.primary} />
+          <Text style={styles.demoLinkText}>Try demo</Text>
+        </TouchableOpacity>
+      </View>
+
+      <Text style={styles.footnote}>{OFFICIAL_SAFETY_DISCLAIMER}</Text>
+    </View>
+  );
+
+  if (isWide) {
+    return (
+      <ScrollView
+        style={styles.wideScroll}
+        contentContainerStyle={[
+          styles.widePage,
+          isShortWide && styles.widePageShort,
+        ]}
+        showsVerticalScrollIndicator={false}
+      >
+        <View style={[styles.wideCard, isShortWide && styles.wideCardShort]}>
+          <View style={styles.wideHeroCol}>
+            <Image
+              source={coastalRouteHero}
+              style={styles.wideHeroImg}
+              resizeMode="cover"
+              accessibilityLabel="Illustrated coastal evacuation route leading uphill to a safe shelter"
+            />
           </View>
-          <TouchableOpacity
-            style={styles.permBtn}
-            onPress={handleCacheMap}
-            disabled={caching}
+          <ScrollView
+            style={styles.wideActionCol}
+            contentContainerStyle={[
+              styles.wideActionInner,
+              isShortWide && styles.wideActionInnerShort,
+            ]}
+            showsVerticalScrollIndicator={false}
           >
-            <Text style={styles.permBtnText}>
-              {caching ? 'Saving...' : 'Cache Now'}
-            </Text>
-          </TouchableOpacity>
+            {actionContent}
+          </ScrollView>
         </View>
-      </SectionCard>
+      </ScrollView>
+    );
+  }
 
-      <SafetyDisclaimerCard />
-    </ScrollView>
+  return (
+    <View style={styles.mobilePage}>
+      <ScrollView
+        style={styles.mobileScroll}
+        contentContainerStyle={styles.mobileScrollContent}
+        showsVerticalScrollIndicator={false}
+        bounces={false}
+      >
+        <View style={styles.mobileHeroWrap}>
+          <Image
+            source={coastalRouteHero}
+            style={styles.mobileHeroImg}
+            resizeMode="cover"
+            accessibilityLabel="Illustrated coastal evacuation route leading uphill to a safe shelter"
+          />
+        </View>
+
+        <SafeAreaView
+          edges={['bottom']}
+          style={[styles.sheet, isNarrow && styles.sheetNarrow]}
+        >
+          {actionContent}
+        </SafeAreaView>
+      </ScrollView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  page: { flex: 1, backgroundColor: COLORS.bg },
-  content: { padding: SPACING.lg, paddingBottom: 44, gap: 16 },
-  contentWide: { maxWidth: 820, width: '100%', alignSelf: 'center', paddingVertical: 28 },
-  hero: {
-    backgroundColor: COLORS.navy900,
-    borderRadius: RADIUS.xl,
-    padding: 16,
-    gap: 8,
+  mobilePage: {
+    flex: 1,
+    backgroundColor: COLORS.surface,
   },
-  brandRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  brandTitle: { color: '#FFFFFF', fontSize: 21, fontWeight: '900' },
-  brandTag: { color: '#34D399', fontSize: 10, fontWeight: '800', letterSpacing: 1 },
-  heroHeadline: { color: '#E2E8F0', fontSize: 15, fontWeight: '700', lineHeight: 21 },
-  authRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  sectionTitle: { fontSize: 16, fontWeight: '800', color: COLORS.textPrimary },
-  sectionSub: { fontSize: 13, color: COLORS.textSecondary, lineHeight: 18 },
-  permRow: {
-    flexDirection: 'row',
+  mobileScroll: {
+    flex: 1,
+    backgroundColor: COLORS.surface,
+  },
+  mobileScrollContent: {
+    flexGrow: 1,
+    backgroundColor: COLORS.surface,
+  },
+  mobileHeroWrap: {
+    width: '100%',
+    aspectRatio: 3 / 2,
+    backgroundColor: '#CBEAE3',
+    overflow: 'hidden',
+  },
+  mobileHeroImg: {
+    width: '100%',
+    height: '100%',
+  },
+  sheet: {
+    flex: 1,
+    backgroundColor: COLORS.surface,
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
+    marginTop: -24,
+    paddingHorizontal: 24,
+    paddingTop: 26,
+    paddingBottom: 24,
+  },
+  sheetNarrow: {
+    paddingHorizontal: 16,
+    paddingTop: 22,
+  },
+
+  wideScroll: {
+    flex: 1,
+    backgroundColor: COLORS.bg,
+  },
+  widePage: {
+    flexGrow: 1,
+    backgroundColor: COLORS.bg,
     alignItems: 'center',
-    gap: 12,
-    backgroundColor: COLORS.surfaceMuted,
-    padding: 12,
-    borderRadius: RADIUS.md,
+    justifyContent: 'center',
+    padding: 28,
+  },
+  widePageShort: {
+    padding: 16,
+  },
+  wideCard: {
+    flexDirection: 'row',
+    width: '100%',
+    maxWidth: 1120,
+    minHeight: 540,
+    backgroundColor: COLORS.surface,
+    borderRadius: 28,
     borderWidth: 1,
     borderColor: COLORS.border,
+    overflow: 'hidden',
+    shadowColor: '#0F1B2D',
+    shadowOpacity: 0.06,
+    shadowRadius: 24,
+    shadowOffset: { width: 0, height: 10 },
+    elevation: 3,
   },
-  permTitle: { fontSize: 14, fontWeight: '800', color: COLORS.textPrimary },
-  permSub: { fontSize: 12, color: COLORS.textSecondary, marginTop: 2, lineHeight: 16 },
-  permBtn: {
-    backgroundColor: COLORS.navy900,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
-    borderRadius: RADIUS.sm,
+  wideCardShort: {
+    minHeight: 460,
+    borderRadius: 22,
   },
-  permBtnText: { color: '#FFFFFF', fontSize: 12, fontWeight: '800' },
+  wideHeroCol: {
+    flex: 1.15,
+    backgroundColor: '#CBEAE3',
+  },
+  wideHeroImg: {
+    width: '100%',
+    height: '100%',
+  },
+  wideActionCol: {
+    flex: 0.85,
+    backgroundColor: COLORS.surface,
+  },
+  wideActionInner: {
+    flexGrow: 1,
+    justifyContent: 'center',
+    paddingHorizontal: 44,
+    paddingVertical: 36,
+  },
+  wideActionInnerShort: {
+    paddingHorizontal: 32,
+    paddingVertical: 22,
+  },
+
+  copyBlock: {
+    gap: 20,
+  },
+  copyBlockWide: {
+    gap: 22,
+  },
+  copyBlockShort: {
+    gap: 14,
+  },
+  headlineWrap: {
+    gap: 10,
+  },
+  headline: {
+    fontSize: 34,
+    lineHeight: 38,
+    fontWeight: '800',
+    color: COLORS.textPrimary,
+    letterSpacing: -0.9,
+  },
+  headlineWide: {
+    fontSize: 38,
+    lineHeight: 42,
+    letterSpacing: -1,
+  },
+  headlineShort: {
+    fontSize: 32,
+    lineHeight: 36,
+  },
+  subtitle: {
+    fontSize: 15,
+    lineHeight: 22,
+    color: COLORS.textSecondary,
+  },
+  actions: {
+    gap: 12,
+    marginTop: 4,
+  },
   primaryBtn: {
-    backgroundColor: COLORS.navy900,
-    paddingVertical: 15,
+    backgroundColor: COLORS.primaryDark,
+    minHeight: 54,
     borderRadius: RADIUS.md,
+    paddingHorizontal: 20,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8,
+    gap: 10,
   },
-  primaryBtnText: { color: '#FFFFFF', fontSize: 15, fontWeight: '800' },
+  primaryBtnText: {
+    color: '#FFFFFF',
+    fontSize: 16,
+    fontWeight: '700',
+  },
+  authRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
   secondaryBtn: {
-    backgroundColor: COLORS.navy100,
-    paddingVertical: 14,
+    flex: 1,
+    minHeight: 48,
     borderRadius: RADIUS.md,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.borderStrong,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 14,
+  },
+  secondaryBtnNarrow: {
+    paddingHorizontal: 8,
+  },
+  secondaryBtnText: {
+    color: COLORS.textPrimary,
+    fontSize: 15,
+    fontWeight: '600',
+  },
+  secondaryBtnTextNarrow: {
+    fontSize: 13.5,
+  },
+  demoLink: {
+    minHeight: 48,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8,
-  },
-  secondaryBtnText: { color: COLORS.navy900, fontSize: 15, fontWeight: '800' },
-  divider: { height: 1, backgroundColor: COLORS.border, marginVertical: 4 },
-  guestBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    backgroundColor: COLORS.safeBg,
-    borderColor: COLORS.safeBorder,
-    borderWidth: 1.5,
+    gap: 7,
     borderRadius: RADIUS.md,
-    padding: 13,
   },
-  guestTitle: { fontSize: 14, fontWeight: '800', color: COLORS.safe },
-  guestSub: { fontSize: 12, color: COLORS.textSecondary, marginTop: 2, lineHeight: 16 },
-  demoBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    backgroundColor: COLORS.violetBg,
-    borderColor: COLORS.violetBorder,
-    borderWidth: 1.5,
-    borderRadius: RADIUS.md,
-    padding: 13,
+  demoLinkText: {
+    color: COLORS.primary,
+    fontSize: 15,
+    fontWeight: '600',
   },
-  demoTitle: { fontSize: 14, fontWeight: '800', color: COLORS.violet },
+  footnote: {
+    color: COLORS.textMuted,
+    fontSize: 12,
+    lineHeight: 17,
+    marginTop: 4,
+  },
 });

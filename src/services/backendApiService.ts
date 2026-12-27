@@ -50,7 +50,7 @@ async function apiFetch<T>(
 ): Promise<T> {
   if (!API_BASE_URL) {
     throw new Error(
-      'Authoritative backend API is not configured (set EXPO_PUBLIC_API_BASE_URL in .env).'
+      'Live safety service is currently unavailable.'
     );
   }
   const fullUrl = `${API_BASE_URL}${path}`;

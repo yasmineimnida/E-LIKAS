@@ -27,7 +27,6 @@ export const ELikasMap: React.FC<ELikasMapProps> = ({
   calculatedRoute,
   layers,
   isOffline,
-  isDemoMode,
   height = 380,
   onSelectCenter,
   onMapClickLocation,
@@ -192,17 +191,17 @@ export const ELikasMap: React.FC<ELikasMapProps> = ({
       }
       if (data.layers.route && data.routePolyline.length > 1) {
         L.polyline(data.routePolyline.map(p => [p.lat, p.lng]), {
-          color: '#10b981', weight: 6, opacity: 0.95
+          color: '#0f766e', weight: 6, opacity: 0.95
         }).addTo(map);
       }
       if (data.layers.centers) {
         data.centers.forEach(c => {
           const icon = L.divIcon({
             className: '',
-            html: '<div class="pin" style="background:'+(c.isRecommended ? '#059669' : esc(c.statusColor))+'">'+(c.isRecommended ? '★ ' : '')+esc(c.name.split(' ').slice(0,2).join(' '))+'</div>'
+            html: '<div class="pin" style="background:'+(c.isRecommended ? '#0f766e' : esc(c.statusColor))+'">'+esc(c.name.split(' ').slice(0,2).join(' '))+'</div>'
           });
           const mk = L.marker([c.lat, c.lng], { icon })
-            .bindPopup('<b>'+esc(c.name)+'</b><br/>'+esc(c.statusLabel)+'<br/>'+esc(c.capacityLine))
+            .bindPopup('<b>'+esc(c.name)+'</b><br/>'+esc(c.statusLabel)+'<br/>'+esc(c.capacityLine)+'<br/><small>'+esc(c.provenance && c.provenance.sourceName ? c.provenance.sourceName : '')+'</small>')
             .addTo(map);
           mk.on('click', () => post({ type: 'selectCenter', id: c.id }));
         });
@@ -258,18 +257,12 @@ export const ELikasMap: React.FC<ELikasMapProps> = ({
             {
               backgroundColor: isOffline
                 ? COLORS.offlineAccent
-                : isDemoMode
-                ? COLORS.demoAccent
                 : COLORS.safeBright,
             },
           ]}
         />
         <Text style={styles.badgeText}>
-          {isOffline
-            ? 'OFFLINE VECTOR MAP (NO REMOTE SCRIPTS)'
-            : isDemoMode
-            ? 'OPENSTREETMAP + DEMO DATA'
-            : 'OPENSTREETMAP • CAMARINES NORTE'}
+          {isOffline ? 'Offline vector map' : 'OpenStreetMap · Camarines Norte'}
         </Text>
       </View>
     </View>
@@ -279,26 +272,24 @@ export const ELikasMap: React.FC<ELikasMapProps> = ({
 const styles = StyleSheet.create({
   wrapper: {
     width: '100%',
-    borderRadius: 14,
+    borderRadius: 18,
     overflow: 'hidden',
-    borderWidth: 1,
-    borderColor: COLORS.border,
     position: 'relative',
-    backgroundColor: '#0d1b2a',
+    backgroundColor: '#0F1B2D',
   },
-  webview: { flex: 1, backgroundColor: '#0d1b2a' },
+  webview: { flex: 1, backgroundColor: '#0F1B2D' },
   badge: {
     position: 'absolute',
-    bottom: 8,
-    left: 8,
+    bottom: 10,
+    left: 10,
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(11, 31, 58, 0.9)',
-    paddingHorizontal: 10,
-    paddingVertical: 5,
+    backgroundColor: 'rgba(15, 27, 45, 0.84)',
+    paddingHorizontal: 11,
+    paddingVertical: 6,
     borderRadius: 999,
     gap: 6,
   },
-  dot: { width: 8, height: 8, borderRadius: 4 },
-  badgeText: { color: '#F8FAFC', fontSize: 10, fontWeight: '700' },
+  dot: { width: 7, height: 7, borderRadius: 4 },
+  badgeText: { color: '#F8FAFC', fontSize: 11, fontWeight: '600' },
 });

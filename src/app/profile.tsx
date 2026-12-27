@@ -17,6 +17,7 @@ import {
   RADIUS,
   scaledFont,
   SPACING,
+  touchMinHeight,
 } from '../theme/tokens';
 import type { AccessibilityNeed } from '../types/models';
 
@@ -32,8 +33,7 @@ const ALL_NEEDS: AccessibilityNeed[] = [
 ];
 
 /**
- * Screen 14: Civilian Safety Profile
- * Owner-only personal safety & accessibility profile (no role field).
+ * Screen 14: Safety Profile
  */
 export default function CivilianSafetyProfileScreen() {
   const router = useRouter();
@@ -46,6 +46,7 @@ export default function CivilianSafetyProfileScreen() {
     signOutUser,
   } = useELikas();
   const prefs = profile.accessibilityPrefs;
+  const minH = touchMinHeight(prefs);
 
   const [fullName, setFullName] = useState(profile.fullName);
   const [phone, setPhone] = useState(profile.phone);
@@ -78,58 +79,67 @@ export default function CivilianSafetyProfileScreen() {
 
   return (
     <ScrollView style={styles.page} contentContainerStyle={styles.content}>
-      <SectionCard accessibilityPrefs={prefs} style={{ gap: 10 }}>
+      <SectionCard accessibilityPrefs={prefs} style={{ gap: 14 }}>
         <View style={styles.rowBetween}>
-          <Text style={[styles.title, { fontSize: scaledFont(17, prefs) }]}>
-            Civilian Safety Profile
+          <Text style={[styles.subText, { flex: 1 }]}>
+            Private to you. Used to match accessible shelters and relevant alerts.
           </Text>
           <Badge
-            label={authSession.mode === 'authenticated' ? 'REGISTERED' : 'GUEST MODE'}
-            color={authSession.mode === 'authenticated' ? COLORS.safe : COLORS.info}
-            bg={authSession.mode === 'authenticated' ? COLORS.safeBg : COLORS.infoBg}
+            label={authSession.mode === 'authenticated' ? 'Signed in' : 'Guest'}
+            color={authSession.mode === 'authenticated' ? COLORS.primaryDark : COLORS.textSecondary}
+            bg={authSession.mode === 'authenticated' ? COLORS.primarySoft : COLORS.surfaceMuted}
           />
         </View>
-        <Text style={styles.subText}>
-          Strictly private to your account. Used to personalize shelter accessibility matches and emergency alert relevance.
-        </Text>
 
         {authSession.mode === 'guest' && (
           <View style={styles.rowGap}>
             <TouchableOpacity
-              style={styles.smallBtn}
+              style={[styles.primaryBtn, { flex: 1, minHeight: minH }]}
               onPress={() => router.push('/register')}
             >
-              <Text style={styles.btnText}>Create Account</Text>
+              <Text style={styles.btnText}>Create account</Text>
             </TouchableOpacity>
             <TouchableOpacity
-              style={styles.outlineBtn}
+              style={[styles.outlineBtn, { flex: 1, minHeight: minH }]}
               onPress={() => router.push('/login')}
             >
-              <Text style={styles.outlineBtnText}>Sign In</Text>
+              <Text style={styles.outlineBtnText}>Sign in</Text>
             </TouchableOpacity>
           </View>
         )}
 
-        <Text style={styles.label}>Full Name</Text>
-        <TextInput style={styles.input} value={fullName} onChangeText={setFullName} />
+        <View style={styles.field}>
+          <Text style={styles.label}>Full name</Text>
+          <TextInput
+            style={styles.input}
+            value={fullName}
+            onChangeText={setFullName}
+            placeholder="Your name"
+            placeholderTextColor={COLORS.textMuted}
+          />
+        </View>
 
-        <Text style={styles.label}>Contact Number</Text>
-        <TextInput
-          style={styles.input}
-          value={phone}
-          onChangeText={setPhone}
-          keyboardType="phone-pad"
-        />
+        <View style={styles.field}>
+          <Text style={styles.label}>Contact number</Text>
+          <TextInput
+            style={styles.input}
+            value={phone}
+            onChangeText={setPhone}
+            keyboardType="phone-pad"
+            placeholder="09XX XXX XXXX"
+            placeholderTextColor={COLORS.textMuted}
+          />
+        </View>
 
         {authSession.email && (
           <View style={styles.verifyCard}>
             <View style={styles.rowBetween}>
               <View style={{ flex: 1 }}>
-                <Text style={styles.label}>Email Address</Text>
+                <Text style={styles.label}>Email address</Text>
                 <Text style={styles.readOnly}>{authSession.email}</Text>
               </View>
               <Badge
-                label={authSession.emailVerified ? 'EMAIL VERIFIED' : 'UNVERIFIED'}
+                label={authSession.emailVerified ? 'Verified' : 'Unverified'}
                 color={authSession.emailVerified ? COLORS.safe : COLORS.warning}
                 bg={authSession.emailVerified ? COLORS.safeBg : COLORS.warningBg}
               />
@@ -137,11 +147,11 @@ export default function CivilianSafetyProfileScreen() {
             {!authSession.emailVerified && (
               <>
                 <Text style={styles.subText}>
-                  Verify your email address before accepting email-matched family location sharing invitations.
+                  Verify your email before accepting family location sharing invitations.
                 </Text>
                 <View style={styles.rowGap}>
                   <TouchableOpacity
-                    style={styles.smallBtn}
+                    style={styles.smallPrimaryBtn}
                     disabled={verifying}
                     onPress={async () => {
                       setVerifying(true);
@@ -152,10 +162,10 @@ export default function CivilianSafetyProfileScreen() {
                       }
                     }}
                   >
-                    <Text style={styles.btnText}>Send Verification Email</Text>
+                    <Text style={styles.btnText}>Send verification email</Text>
                   </TouchableOpacity>
                   <TouchableOpacity
-                    style={styles.outlineBtn}
+                    style={styles.smallOutlineBtn}
                     disabled={verifying}
                     onPress={async () => {
                       setVerifying(true);
@@ -166,7 +176,7 @@ export default function CivilianSafetyProfileScreen() {
                       }
                     }}
                   >
-                    <Text style={styles.outlineBtnText}>Refresh Status</Text>
+                    <Text style={styles.outlineBtnText}>Refresh status</Text>
                   </TouchableOpacity>
                 </View>
               </>
@@ -174,72 +184,76 @@ export default function CivilianSafetyProfileScreen() {
           </View>
         )}
 
-        <Text style={styles.label}>Municipality (Camarines Norte)</Text>
-        <View style={styles.chipWrap}>
-          {Object.keys(CAMARINES_NORTE_MUNICIPALITIES).map((m) => (
-            <TouchableOpacity
-              key={m}
-              style={[styles.chip, m === municipality && styles.chipOn]}
-              onPress={() => {
-                setMunicipality(m);
-                setBarangay(CAMARINES_NORTE_MUNICIPALITIES[m][0]);
-              }}
-            >
-              <Text style={[styles.chipText, m === municipality && { color: '#FFFFFF' }]}>
-                {m}
-              </Text>
-            </TouchableOpacity>
-          ))}
-        </View>
-
-        <Text style={styles.label}>Barangay</Text>
-        {barangays.length === 0 ? (
-          <Text style={styles.subText}>Select a municipality above to choose your barangay.</Text>
-        ) : (
+        <View style={styles.field}>
+          <Text style={styles.label}>Municipality</Text>
           <View style={styles.chipWrap}>
-            {barangays.map((b) => (
+            {Object.keys(CAMARINES_NORTE_MUNICIPALITIES).map((m) => (
               <TouchableOpacity
-                key={b}
-                style={[styles.chip, b === barangay && styles.chipOn]}
-                onPress={() => setBarangay(b)}
+                key={m}
+                style={[styles.chip, m === municipality && styles.chipOn]}
+                onPress={() => {
+                  setMunicipality(m);
+                  setBarangay(CAMARINES_NORTE_MUNICIPALITIES[m][0]);
+                }}
               >
-                <Text style={[styles.chipText, b === barangay && { color: '#FFFFFF' }]}>
-                  {b}
+                <Text style={[styles.chipText, m === municipality && styles.chipTextOn]}>
+                  {m}
                 </Text>
               </TouchableOpacity>
             ))}
           </View>
-        )}
+        </View>
 
-        <Text style={styles.label}>Home Address</Text>
-        <TextInput
-          style={styles.input}
-          value={homeAddress}
-          onChangeText={setHomeAddress}
-        />
-
-        <Text style={styles.label}>Optional Accessibility &amp; Assistance Needs</Text>
-        <View style={styles.chipWrap}>
-          {ALL_NEEDS.map((n) => {
-            const on = needs.includes(n);
-            return (
-              <TouchableOpacity
-                key={n}
-                style={[styles.needChip, on && styles.needChipOn]}
-                onPress={() => toggleNeed(n)}
-              >
-                <Text
-                  style={[
-                    styles.needText,
-                    on && { color: COLORS.violet, fontWeight: '800' },
-                  ]}
+        <View style={styles.field}>
+          <Text style={styles.label}>Barangay</Text>
+          {barangays.length === 0 ? (
+            <Text style={styles.subText}>Select a municipality above to choose your barangay.</Text>
+          ) : (
+            <View style={styles.chipWrap}>
+              {barangays.map((b) => (
+                <TouchableOpacity
+                  key={b}
+                  style={[styles.chip, b === barangay && styles.chipOn]}
+                  onPress={() => setBarangay(b)}
                 >
-                  {on ? '✓ ' : ''}
-                  {ACCESSIBILITY_NEED_LABELS[n]}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
+                  <Text style={[styles.chipText, b === barangay && styles.chipTextOn]}>
+                    {b}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+          )}
+        </View>
+
+        <View style={styles.field}>
+          <Text style={styles.label}>Home address</Text>
+          <TextInput
+            style={styles.input}
+            value={homeAddress}
+            onChangeText={setHomeAddress}
+            placeholder="Street, purok, or landmark"
+            placeholderTextColor={COLORS.textMuted}
+          />
+        </View>
+
+        <View style={styles.field}>
+          <Text style={styles.label}>Accessibility &amp; assistance needs</Text>
+          <View style={styles.chipWrap}>
+            {ALL_NEEDS.map((n) => {
+              const on = needs.includes(n);
+              return (
+                <TouchableOpacity
+                  key={n}
+                  style={[styles.needChip, on && styles.needChipOn]}
+                  onPress={() => toggleNeed(n)}
+                >
+                  <Text style={[styles.needText, on && styles.needTextOn]}>
+                    {ACCESSIBILITY_NEED_LABELS[n]}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
         </View>
 
         {needs.includes('other') && (
@@ -248,29 +262,30 @@ export default function CivilianSafetyProfileScreen() {
             value={otherNote}
             onChangeText={setOtherNote}
             placeholder="Additional accessibility note"
+            placeholderTextColor={COLORS.textMuted}
           />
         )}
 
-        <TouchableOpacity style={styles.saveBtn} onPress={handleSave}>
-          <Text style={styles.btnText}>Save Safety Profile</Text>
+        <TouchableOpacity style={[styles.primaryBtn, { minHeight: minH }]} onPress={handleSave}>
+          <Text style={[styles.btnText, { fontSize: scaledFont(15, prefs) }]}>Save profile</Text>
         </TouchableOpacity>
 
         <TouchableOpacity
-          style={styles.outlineBtn}
+          style={[styles.outlineBtn, { minHeight: minH }]}
           onPress={() => router.push('/accessibility')}
         >
-          <Text style={styles.outlineBtnText}>Open Display &amp; Accessibility Settings</Text>
+          <Text style={styles.outlineBtnText}>Display &amp; text size settings</Text>
         </TouchableOpacity>
 
         {authSession.mode === 'authenticated' && (
           <TouchableOpacity
-            style={styles.signOutBtn}
+            style={[styles.signOutBtn, { minHeight: minH }]}
             onPress={async () => {
               await signOutUser();
               router.replace('/onboarding');
             }}
           >
-            <Text style={styles.signOutText}>Sign Out</Text>
+            <Text style={styles.signOutText}>Sign out</Text>
           </TouchableOpacity>
         )}
       </SectionCard>
@@ -280,70 +295,101 @@ export default function CivilianSafetyProfileScreen() {
 
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: COLORS.bg },
-  content: { padding: SPACING.md, paddingBottom: 40, maxWidth: 740, width: '100%', alignSelf: 'center' },
-  rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
-  rowGap: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  title: { fontWeight: '900', color: COLORS.textPrimary },
-  subText: { fontSize: 12, color: COLORS.textSecondary, lineHeight: 17 },
-  label: { fontSize: 12, fontWeight: '700', color: COLORS.textPrimary, marginTop: 4 },
-  readOnly: { fontSize: 13, color: COLORS.textSecondary, fontWeight: '700' },
+  content: {
+    padding: SPACING.lg,
+    paddingBottom: 40,
+    maxWidth: 740,
+    width: '100%',
+    alignSelf: 'center',
+  },
+  rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
+  rowGap: { flexDirection: 'row', alignItems: 'center', gap: 10, flexWrap: 'wrap' },
+  subText: { fontSize: 13, color: COLORS.textSecondary, lineHeight: 19 },
+  field: { gap: 6 },
+  label: { fontSize: 13, fontWeight: '600', color: COLORS.textPrimary },
+  readOnly: { fontSize: 14, color: COLORS.textPrimary, fontWeight: '600', marginTop: 2 },
   verifyCard: {
     backgroundColor: COLORS.surfaceMuted,
-    borderWidth: 1,
-    borderColor: COLORS.border,
     borderRadius: RADIUS.md,
-    padding: 10,
-    gap: 8,
+    padding: 14,
+    gap: 10,
   },
   input: {
+    minHeight: 48,
     borderWidth: 1,
     borderColor: COLORS.borderStrong,
     backgroundColor: COLORS.surfaceMuted,
     borderRadius: RADIUS.sm,
-    paddingHorizontal: 11,
-    paddingVertical: 10,
-    fontSize: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    fontSize: 15,
+    color: COLORS.textPrimary,
   },
-  chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   chip: {
-    paddingHorizontal: 11,
-    paddingVertical: 6,
+    minHeight: 38,
+    paddingHorizontal: 13,
     borderRadius: RADIUS.pill,
     borderWidth: 1,
     borderColor: COLORS.borderStrong,
-    backgroundColor: COLORS.surfaceMuted,
+    backgroundColor: COLORS.surface,
+    justifyContent: 'center',
   },
-  chipOn: { backgroundColor: COLORS.navy900, borderColor: COLORS.navy900 },
-  chipText: { fontSize: 12, fontWeight: '700', color: COLORS.textSecondary },
+  chipOn: { backgroundColor: COLORS.primaryDark, borderColor: COLORS.primaryDark },
+  chipText: { fontSize: 13, fontWeight: '600', color: COLORS.textSecondary },
+  chipTextOn: { color: '#FFFFFF' },
   needChip: {
-    paddingHorizontal: 10,
-    paddingVertical: 7,
+    minHeight: 38,
+    paddingHorizontal: 12,
     borderRadius: RADIUS.sm,
     borderWidth: 1,
     borderColor: COLORS.border,
     backgroundColor: COLORS.surfaceMuted,
+    justifyContent: 'center',
   },
-  needChipOn: { backgroundColor: COLORS.violetBg, borderColor: COLORS.violet },
-  needText: { fontSize: 12, color: COLORS.textPrimary },
-  smallBtn: { backgroundColor: COLORS.navy900, paddingHorizontal: 12, paddingVertical: 9, borderRadius: RADIUS.sm },
-  saveBtn: { backgroundColor: COLORS.safe, paddingVertical: 13, borderRadius: RADIUS.md, alignItems: 'center', marginTop: 6 },
-  btnText: { color: '#FFFFFF', fontSize: 13, fontWeight: '800' },
+  needChipOn: { backgroundColor: COLORS.primarySoft, borderColor: COLORS.primary },
+  needText: { fontSize: 13, color: COLORS.textPrimary },
+  needTextOn: { color: COLORS.primaryDark, fontWeight: '600' },
+  primaryBtn: {
+    backgroundColor: COLORS.primaryDark,
+    borderRadius: RADIUS.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 16,
+  },
+  smallPrimaryBtn: {
+    minHeight: 40,
+    backgroundColor: COLORS.primaryDark,
+    paddingHorizontal: 14,
+    borderRadius: RADIUS.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  smallOutlineBtn: {
+    minHeight: 40,
+    borderWidth: 1,
+    borderColor: COLORS.borderStrong,
+    paddingHorizontal: 14,
+    borderRadius: RADIUS.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  btnText: { color: '#FFFFFF', fontSize: 14, fontWeight: '600' },
   outlineBtn: {
     borderWidth: 1,
     borderColor: COLORS.borderStrong,
-    paddingVertical: 11,
-    paddingHorizontal: 12,
+    backgroundColor: COLORS.surface,
+    paddingHorizontal: 16,
     borderRadius: RADIUS.md,
     alignItems: 'center',
+    justifyContent: 'center',
   },
-  outlineBtnText: { color: COLORS.navy900, fontSize: 13, fontWeight: '800' },
+  outlineBtnText: { color: COLORS.textPrimary, fontSize: 14, fontWeight: '600' },
   signOutBtn: {
     backgroundColor: COLORS.dangerBg,
-    borderColor: COLORS.dangerBorder,
-    borderWidth: 1,
-    paddingVertical: 12,
     borderRadius: RADIUS.md,
     alignItems: 'center',
+    justifyContent: 'center',
   },
-  signOutText: { color: COLORS.danger, fontSize: 13, fontWeight: '800' },
+  signOutText: { color: COLORS.danger, fontSize: 14, fontWeight: '600' },
 });

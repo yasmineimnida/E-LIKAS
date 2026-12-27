@@ -7,14 +7,15 @@ import {
   View,
 } from 'react-native';
 import { useRouter } from 'expo-router';
-import { Ionicons } from '@expo/vector-icons';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { BrandWordmark, SafetyDisclaimerCard } from '../components/CommonUI';
 import { useELikas } from '../context/ELikasContext';
-import { COLORS, OFFICIAL_SAFETY_DISCLAIMER, RADIUS } from '../theme/tokens';
+import { COLORS, RADIUS } from '../theme/tokens';
 
 /**
  * Screen 1: Splash Screen
- * Restores user session and scoped offline cache before navigating cleanly
- * to either the Civilian Dashboard or Phase 1 Onboarding.
+ * Restores user session and scoped local cache before routing cleanly
+ * to Home or the coastal Welcome screen.
  */
 export default function SplashScreen() {
   const router = useRouter();
@@ -28,74 +29,90 @@ export default function SplashScreen() {
       } else {
         router.replace('/onboarding');
       }
-    }, 650);
+    }, 550);
     return () => clearTimeout(timer);
   }, [isHydrated, hasCompletedOnboarding, authSession.mode, router]);
 
   return (
-    <View style={styles.page}>
-      <View style={styles.logoWrap}>
-        <Ionicons name="navigate-circle" size={64} color="#34D399" />
-        <Text style={styles.title}>e-Likas</Text>
+    <SafeAreaView style={styles.page}>
+      <View style={styles.center}>
+        <BrandWordmark size="lg" />
         <Text style={styles.subtitle}>
-          Civilian Disaster Evacuation &amp; Safety Companion
+          Hazard-aware evacuation guidance for your community
         </Text>
+
+        <View style={styles.loaderWrap}>
+          <ActivityIndicator size="small" color={COLORS.primary} />
+          <Text style={styles.statusText}>
+            {isHydrated ? 'Opening workspace…' : 'Preparing local safety data…'}
+          </Text>
+        </View>
+
+        {isHydrated && (
+          <TouchableOpacity
+            style={styles.continueBtn}
+            onPress={() =>
+              router.replace(hasCompletedOnboarding ? '/(tabs)' : '/onboarding')
+            }
+          >
+            <Text style={styles.continueText}>Continue</Text>
+          </TouchableOpacity>
+        )}
       </View>
 
-      <View style={styles.loaderBox}>
-        <ActivityIndicator size="large" color="#34D399" />
-        <Text style={styles.statusText}>
-          {isHydrated
-            ? 'Ready — loading your civilian safety workspace...'
-            : 'Restoring encrypted local cache and session...'}
-        </Text>
+      <View style={styles.footer}>
+        <SafetyDisclaimerCard />
       </View>
-
-      {isHydrated && (
-        <TouchableOpacity
-          style={styles.continueBtn}
-          onPress={() =>
-            router.replace(hasCompletedOnboarding ? '/(tabs)' : '/onboarding')
-          }
-        >
-          <Text style={styles.continueText}>Continue Now</Text>
-        </TouchableOpacity>
-      )}
-
-      <Text style={styles.disclaimer}>{OFFICIAL_SAFETY_DISCLAIMER}</Text>
-    </View>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
   page: {
     flex: 1,
-    backgroundColor: COLORS.navy900,
+    backgroundColor: COLORS.bg,
+    justifyContent: 'space-between',
+    paddingHorizontal: 24,
+    paddingVertical: 20,
+  },
+  center: {
+    flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    padding: 28,
-    gap: 24,
+    gap: 14,
   },
-  logoWrap: { alignItems: 'center', gap: 8 },
-  title: { color: '#FFFFFF', fontSize: 36, fontWeight: '900', letterSpacing: -0.5 },
-  subtitle: { color: '#BAE6FD', fontSize: 15, fontWeight: '600', textAlign: 'center' },
-  loaderBox: { alignItems: 'center', gap: 10 },
-  statusText: { color: '#CBD5E1', fontSize: 13, textAlign: 'center' },
-  continueBtn: {
-    backgroundColor: COLORS.safe,
-    paddingHorizontal: 22,
-    paddingVertical: 12,
-    borderRadius: RADIUS.pill,
-  },
-  continueText: { color: '#FFFFFF', fontWeight: '800', fontSize: 14 },
-  disclaimer: {
-    position: 'absolute',
-    bottom: 24,
-    left: 24,
-    right: 24,
-    color: '#94A3B8',
-    fontSize: 11,
+  subtitle: {
+    color: COLORS.textSecondary,
+    fontSize: 15,
     textAlign: 'center',
-    lineHeight: 16,
+    lineHeight: 22,
+    maxWidth: 280,
+  },
+  loaderWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginTop: 12,
+  },
+  statusText: {
+    color: COLORS.textMuted,
+    fontSize: 13,
+  },
+  continueBtn: {
+    marginTop: 8,
+    backgroundColor: COLORS.primaryDark,
+    paddingHorizontal: 24,
+    minHeight: 48,
+    borderRadius: RADIUS.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  continueText: {
+    color: '#FFFFFF',
+    fontWeight: '700',
+    fontSize: 15,
+  },
+  footer: {
+    paddingBottom: 6,
   },
 });

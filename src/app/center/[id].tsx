@@ -19,13 +19,11 @@ import {
   scaledFont,
   SHELTER_STATUS_META,
   SPACING,
+  touchMinHeight,
 } from '../../theme/tokens';
 
 /**
- * Screen 9: Evacuation Center Details
- * Shows address, distance & travel estimate (when location known), facilities,
- * accessibility attributes, supported disasters, last verified operational status,
- * honest capacity or "Capacity information unavailable", and navigation / Mark as Safe links.
+ * Screen 9: Shelter Details
  */
 export default function EvacuationCenterDetailsScreen() {
   const router = useRouter();
@@ -33,14 +31,15 @@ export default function EvacuationCenterDetailsScreen() {
   const { centers, currentLocation, profile, setPreferredCenterId } = useELikas();
 
   const prefs = profile.accessibilityPrefs;
+  const minH = touchMinHeight(prefs);
   const center = centers.find((c) => c.id === id);
 
   if (!center) {
     return (
       <View style={styles.emptyWrap}>
-        <Text style={styles.emptyTitle}>Evacuation center record not found.</Text>
-        <TouchableOpacity style={styles.backBtn} onPress={() => router.back()}>
-          <Text style={styles.btnText}>Go Back</Text>
+        <Text style={styles.emptyTitle}>Shelter record not found</Text>
+        <TouchableOpacity style={[styles.primaryBtn, { minHeight: minH }]} onPress={() => router.back()}>
+          <Text style={styles.btnText}>Go back</Text>
         </TouchableOpacity>
       </View>
     );
@@ -50,104 +49,108 @@ export default function EvacuationCenterDetailsScreen() {
   const distKm = currentLocation ? haversineDistanceKm(currentLocation, center) : null;
   const estWalk = distKm !== null ? Math.max(2, Math.round((distKm / 4.2) * 60)) : null;
 
+  const accessItems = [
+    { label: 'Wheelchair ramp', ok: center.accessibility.pwdRamp },
+    { label: 'Medical station', ok: center.accessibility.medicalStation },
+    { label: 'Prenatal support', ok: center.accessibility.prenatalCare },
+    { label: 'Elderly priority area', ok: center.accessibility.elderlyPriority },
+    { label: 'Backup power', ok: center.accessibility.backupPower },
+    { label: 'Clean water', ok: center.accessibility.cleanWater },
+  ];
+
   return (
     <ScrollView style={styles.page} contentContainerStyle={styles.content}>
-      <SectionCard accessibilityPrefs={prefs} style={{ gap: 10 }}>
-        <View style={styles.rowGap}>
+      <SectionCard accessibilityPrefs={prefs} style={{ gap: 14 }}>
+        <View style={styles.rowBetween}>
           <Badge label={st.label} color={st.color} bg={st.bg} large={prefs.largeText} />
-          {center.provenance.dataOrigin === 'demonstration' && (
-            <Badge label="DEMONSTRATION DATA" color={COLORS.violet} bg={COLORS.violetBg} />
-          )}
-          <Badge
-            label={`Elevation ${center.elevationMeters}m`}
-            color={COLORS.safe}
-            bg={COLORS.safeBg}
-          />
+          <Text style={styles.elevText}>Elevation {center.elevationMeters} m</Text>
         </View>
 
-        <Text style={[styles.title, { fontSize: scaledFont(20, prefs) }]}>
-          {center.name}
-        </Text>
-        <Text style={styles.subText}>
-          {center.address} ({center.barangay}, {center.municipality})
-        </Text>
-        <Text style={styles.metaText}>
-          Coordinates: {center.lat.toFixed(5)}, {center.lng.toFixed(5)}
-        </Text>
-
-        {distKm !== null && (
-          <View style={styles.metricStrip}>
-            <Text style={styles.metricText}>
-              Straight-line distance: {distKm.toFixed(2)} km • Est. walk: ~{estWalk} min
+        <View style={{ gap: 4 }}>
+          <Text style={[styles.title, { fontSize: scaledFont(22, prefs) }]}>
+            {center.name}
+          </Text>
+          <Text style={styles.subText}>
+            {center.address} · {center.barangay}, {center.municipality}
+          </Text>
+          {distKm !== null && (
+            <Text style={styles.distText}>
+              {distKm.toFixed(1)} km straight-line · ~{estWalk} min walk
             </Text>
-          </View>
-        )}
+          )}
+        </View>
 
         <View style={styles.infoBlock}>
-          <Text style={styles.blockHeading}>Capacity &amp; Operational Verification</Text>
+          <Text style={styles.blockHeading}>Capacity &amp; verification</Text>
           <Text style={styles.capText}>{formatCapacityDisplay(center)}</Text>
           <Text style={styles.metaText}>
-            Last verified status:{' '}
+            Last verified:{' '}
             {center.lastVerifiedAt
               ? new Date(center.lastVerifiedAt).toLocaleString()
-              : 'Timestamp unavailable'}
-            {'\n'}Source: {center.provenance.sourceName}
+              : 'Unavailable'}
+            {' · '}Source: {center.provenance.sourceName}
           </Text>
         </View>
 
         <View style={styles.infoBlock}>
-          <Text style={styles.blockHeading}>Supported Disaster Types</Text>
-          <View style={styles.rowGap}>
-            {center.equippedFor.map((d) => (
-              <Badge
-                key={d}
-                label={DISASTER_META[d].label}
-                color={DISASTER_META[d].color}
-                bg={DISASTER_META[d].bg}
-              />
+          <Text style={styles.blockHeading}>Supported hazards</Text>
+          <Text style={styles.subText}>
+            {center.equippedFor.map((d) => DISASTER_META[d].label).join(' · ')}
+          </Text>
+        </View>
+
+        <View style={styles.infoBlock}>
+          <Text style={styles.blockHeading}>Accessibility &amp; amenities</Text>
+          <View style={styles.accessGrid}>
+            {accessItems.map((item) => (
+              <View key={item.label} style={styles.accessRow}>
+                <Ionicons
+                  name={item.ok ? 'checkmark-circle-outline' : 'remove-circle-outline'}
+                  size={17}
+                  color={item.ok ? COLORS.primary : COLORS.textMuted}
+                />
+                <Text
+                  style={[
+                    styles.accessLabel,
+                    !item.ok && { color: COLORS.textMuted },
+                  ]}
+                >
+                  {item.label}
+                </Text>
+              </View>
             ))}
           </View>
         </View>
 
-        <View style={styles.infoBlock}>
-          <Text style={styles.blockHeading}>Accessibility Features</Text>
-          <Text style={styles.subText}>
-            • Wheelchair / PWD Ramp: {center.accessibility.pwdRamp ? 'Yes' : 'Not listed'}
-            {'\n'}• Medical / First-Aid Station: {center.accessibility.medicalStation ? 'Yes' : 'Not listed'}
-            {'\n'}• Prenatal / Maternal Support: {center.accessibility.prenatalCare ? 'Yes' : 'Not listed'}
-            {'\n'}• Elderly Priority Area: {center.accessibility.elderlyPriority ? 'Yes' : 'Not listed'}
-            {'\n'}• Backup Power: {center.accessibility.backupPower ? 'Yes' : 'Not listed'}
-            {'\n'}• Clean Water: {center.accessibility.cleanWater ? 'Yes' : 'Not listed'}
-          </Text>
-        </View>
+        {center.facilities.length > 0 && (
+          <View style={styles.infoBlock}>
+            <Text style={styles.blockHeading}>Facilities</Text>
+            <Text style={styles.subText}>{center.facilities.join(' · ')}</Text>
+            {center.notes && <Text style={styles.metaText}>{center.notes}</Text>}
+          </View>
+        )}
 
-        <View style={styles.infoBlock}>
-          <Text style={styles.blockHeading}>Available Facilities</Text>
-          <Text style={styles.subText}>{center.facilities.join(' • ')}</Text>
-          {center.notes && <Text style={styles.metaText}>{center.notes}</Text>}
-        </View>
-
-        <View style={styles.rowGap}>
+        <View style={styles.ctaRow}>
           {center.operationalStatus === 'open' && (
             <TouchableOpacity
-              style={[styles.primaryBtn, { flex: 1 }]}
+              style={[styles.primaryBtn, { flex: 1, minHeight: minH }]}
               onPress={() => {
                 setPreferredCenterId(center.id);
                 router.push('/navigation');
               }}
             >
-              <Ionicons name="navigate" size={18} color="#FFFFFF" />
-              <Text style={styles.btnText}>Navigate to This Shelter</Text>
+              <Ionicons name="navigate-outline" size={18} color="#FFFFFF" />
+              <Text style={styles.btnText}>Get directions</Text>
             </TouchableOpacity>
           )}
           <TouchableOpacity
-            style={[styles.safeBtn, { flex: 1 }]}
+            style={[styles.secondaryBtn, { flex: 1, minHeight: minH }]}
             onPress={() =>
               router.push({ pathname: '/mark-safe', params: { centerId: center.id } })
             }
           >
-            <Ionicons name="checkmark-done-circle" size={18} color="#FFFFFF" />
-            <Text style={styles.btnText}>Mark as Safe Here</Text>
+            <Ionicons name="checkmark-circle-outline" size={18} color={COLORS.primaryDark} />
+            <Text style={styles.secondaryBtnText}>I&apos;m safe here</Text>
           </TouchableOpacity>
         </View>
       </SectionCard>
@@ -159,49 +162,52 @@ export default function EvacuationCenterDetailsScreen() {
 
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: COLORS.bg },
-  content: { padding: SPACING.md, paddingBottom: 40, gap: 12, maxWidth: 820, width: '100%', alignSelf: 'center' },
-  emptyWrap: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12, padding: 24 },
-  emptyTitle: { fontSize: 16, fontWeight: '800', color: COLORS.textPrimary },
-  backBtn: { backgroundColor: COLORS.navy900, paddingHorizontal: 16, paddingVertical: 10, borderRadius: RADIUS.md },
-  rowGap: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
-  title: { fontWeight: '900', color: COLORS.textPrimary },
-  subText: { fontSize: 13, color: COLORS.textSecondary, lineHeight: 19 },
-  metaText: { fontSize: 11, color: COLORS.textMuted, lineHeight: 16 },
-  metricStrip: {
-    backgroundColor: COLORS.infoBg,
-    borderColor: COLORS.infoBorder,
-    borderWidth: 1,
-    borderRadius: RADIUS.sm,
-    padding: 10,
+  content: {
+    padding: SPACING.lg,
+    paddingBottom: 40,
+    gap: 14,
+    maxWidth: 780,
+    width: '100%',
+    alignSelf: 'center',
   },
-  metricText: { fontSize: 12, fontWeight: '800', color: COLORS.navy900 },
+  emptyWrap: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 14, padding: 24 },
+  emptyTitle: { fontSize: 17, fontWeight: '700', color: COLORS.textPrimary },
+  rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  elevText: { fontSize: 13, fontWeight: '600', color: COLORS.primary },
+  title: { fontWeight: '800', color: COLORS.textPrimary, letterSpacing: -0.4 },
+  subText: { fontSize: 14, color: COLORS.textSecondary, lineHeight: 20 },
+  distText: { fontSize: 13, fontWeight: '600', color: COLORS.primaryDark, marginTop: 2 },
+  metaText: { fontSize: 12, color: COLORS.textMuted, lineHeight: 17 },
   infoBlock: {
     backgroundColor: COLORS.surfaceMuted,
     borderRadius: RADIUS.md,
-    padding: 11,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    gap: 5,
+    padding: 14,
+    gap: 6,
   },
-  blockHeading: { fontSize: 12, fontWeight: '800', color: COLORS.navy900 },
-  capText: { fontSize: 14, fontWeight: '900', color: COLORS.textPrimary },
+  blockHeading: { fontSize: 13, fontWeight: '700', color: COLORS.textPrimary },
+  capText: { fontSize: 15, fontWeight: '700', color: COLORS.textPrimary },
+  accessGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 2 },
+  accessRow: { flexDirection: 'row', alignItems: 'center', gap: 6, minWidth: 150 },
+  accessLabel: { fontSize: 13, color: COLORS.textPrimary },
+  ctaRow: { flexDirection: 'row', gap: 10, flexWrap: 'wrap', marginTop: 4 },
   primaryBtn: {
-    backgroundColor: COLORS.navy900,
-    paddingVertical: 13,
+    backgroundColor: COLORS.primaryDark,
+    paddingHorizontal: 16,
     borderRadius: RADIUS.md,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
+    gap: 7,
   },
-  safeBtn: {
-    backgroundColor: COLORS.safe,
-    paddingVertical: 13,
+  secondaryBtn: {
+    backgroundColor: COLORS.primarySoft,
+    paddingHorizontal: 16,
     borderRadius: RADIUS.md,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
+    gap: 7,
   },
-  btnText: { color: '#FFFFFF', fontSize: 13, fontWeight: '800' },
+  btnText: { color: '#FFFFFF', fontSize: 15, fontWeight: '600' },
+  secondaryBtnText: { color: COLORS.primaryDark, fontSize: 15, fontWeight: '600' },
 });

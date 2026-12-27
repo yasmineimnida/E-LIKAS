@@ -10,13 +10,12 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { Badge, SectionCard } from '../components/CommonUI';
 import { useELikas } from '../context/ELikasContext';
-import { COLORS, RADIUS, scaledFont, SPACING } from '../theme/tokens';
+import { COLORS, RADIUS, scaledFont, SPACING, touchMinHeight } from '../theme/tokens';
 
 /**
- * Screen 16: Offline Mode Screen / Indicator
- * Separates real device connectivity from cached data source age, clearly states
- * what IS available offline vs what CANNOT work offline, and manages the
- * deduplicated civilian offline write queue.
+ * Screen 16: Offline & Cached Data
+ * Separates device connectivity from source data age, explains offline availability
+ * and honest limits clearly, and manages queued offline writes.
  */
 export default function OfflineModeScreen() {
   const {
@@ -40,16 +39,17 @@ export default function OfflineModeScreen() {
   } = useELikas();
 
   const prefs = profile.accessibilityPrefs;
+  const minH = touchMinHeight(prefs);
 
   return (
     <ScrollView style={styles.page} contentContainerStyle={styles.content}>
-      <SectionCard accessibilityPrefs={prefs} style={{ gap: 10 }}>
+      <SectionCard accessibilityPrefs={prefs} style={{ gap: 14 }}>
         <View style={styles.rowBetween}>
           <Text style={[styles.title, { fontSize: scaledFont(18, prefs) }]}>
-            Offline &amp; Connectivity Status
+            Connection &amp; offline pack
           </Text>
           <Badge
-            label={deviceOnline ? 'DEVICE CONNECTED' : 'NO INTERNET'}
+            label={deviceOnline ? 'Connected' : 'No signal'}
             color={deviceOnline ? COLORS.safe : COLORS.danger}
             bg={deviceOnline ? COLORS.safeBg : COLORS.dangerBg}
           />
@@ -57,92 +57,97 @@ export default function OfflineModeScreen() {
 
         <View style={styles.statRow}>
           <View style={styles.statBox}>
-            <Text style={styles.statKicker}>DEVICE NETWORK</Text>
+            <Text style={styles.statKicker}>Device network</Text>
             <Text style={styles.statVal}>{deviceOnline ? 'Online' : 'Offline'}</Text>
           </View>
           <View style={styles.statBox}>
-            <Text style={styles.statKicker}>LAST LIVE FETCH (SOURCE AGE)</Text>
+            <Text style={styles.statKicker}>Last live update</Text>
             <Text style={styles.statVal}>
               {lastLiveDataFetchedAt
-                ? new Date(lastLiveDataFetchedAt).toLocaleTimeString()
-                : 'Never fetched'}
+                ? new Date(lastLiveDataFetchedAt).toLocaleTimeString([], {
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  })
+                : 'None yet'}
             </Text>
           </View>
           <View style={styles.statBox}>
-            <Text style={styles.statKicker}>LOCAL CACHE SAVED</Text>
+            <Text style={styles.statKicker}>Saved locally</Text>
             <Text style={styles.statVal}>
-              {cacheSavedAt ? new Date(cacheSavedAt).toLocaleTimeString() : 'Not saved'}
+              {cacheSavedAt
+                ? new Date(cacheSavedAt).toLocaleTimeString([], {
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  })
+                : 'Not saved'}
             </Text>
           </View>
         </View>
 
         <View style={styles.toggleRow}>
           <View style={{ flex: 1 }}>
-            <Text style={styles.rowTitle}>Manual Offline Mode</Text>
+            <Text style={styles.rowTitle}>Manual offline mode</Text>
             <Text style={styles.subText}>
-              Forces offline vector map &amp; local-only mode to conserve bandwidth or verify zero-signal readiness.
+              Use the local road map and saved data without making network requests.
             </Text>
           </View>
           <Switch
             value={manualOfflineMode}
             onValueChange={toggleManualOfflineMode}
-            trackColor={{ false: COLORS.borderStrong, true: COLORS.warning }}
+            trackColor={{ false: COLORS.borderStrong, true: COLORS.primary }}
           />
         </View>
 
-        <TouchableOpacity style={styles.primaryBtn} onPress={downloadOfflineCacheNow}>
-          <Ionicons name="download" size={18} color="#FFFFFF" />
-          <Text style={styles.btnText}>Save / Refresh Offline Safety Cache Now</Text>
+        <TouchableOpacity
+          style={[styles.primaryBtn, { minHeight: minH }]}
+          onPress={downloadOfflineCacheNow}
+        >
+          <Ionicons name="download-outline" size={18} color="#FFFFFF" />
+          <Text style={styles.btnText}>Save offline map &amp; hotlines now</Text>
         </TouchableOpacity>
       </SectionCard>
 
       <SectionCard accessibilityPrefs={prefs} style={{ gap: 8 }}>
-        <Text style={styles.sectionHead}>Available Offline on This Device</Text>
+        <Text style={styles.sectionHead}>Available without internet</Text>
         <Text style={styles.subText}>
-          • Local Camarines Norte road network &amp; zero-CDN vector map ({centers.length} cached shelter record(s))
-          {'\n'}• Device GPS tracking (when hardware GPS has sky view)
-          {'\n'}• Previously retrieved hazard advisories with original timestamps ({hazards.length} active)
-          {'\n'}• Verified public emergency hotline directory ({hotlines.length} entries)
-          {'\n'}• Last computed route ({activeRoute ? activeRoute.targetCenter.name : 'None saved'})
-          {'\n'}• Last-known location ({currentLocation ? `${currentLocation.lat.toFixed(4)}, ${currentLocation.lng.toFixed(4)}` : 'None'})
-        </Text>
-      </SectionCard>
-
-      <SectionCard
-        accessibilityPrefs={prefs}
-        style={{ backgroundColor: COLORS.warningBg, borderColor: COLORS.warningBorder, gap: 6 }}
-      >
-        <Text style={[styles.sectionHead, { color: '#92400E' }]}>
-          What Does NOT Work Offline (Honest Limits)
-        </Text>
-        <Text style={[styles.subText, { color: '#78350F' }]}>
-          • Real-time PAGASA / PHIVOLCS / NDRRMC hazard detection
-          {'\n'}• Live evacuation center occupancy or operational status updates
-          {'\n'}• Server-side route recalculation and optional server AI interpretation
-          {'\n'}• Starting new live in-app GPS sharing or confirming immediate server revocation
+          • Local road network and offline vector map ({centers.length} saved shelter record(s))
+          {'\n'}• Device GPS positioning when hardware signal is available
+          {'\n'}• Previously loaded advisories with their original timestamps ({hazards.length} active)
+          {'\n'}• Verified emergency hotline directory ({hotlines.length} entries)
+          {'\n'}• Last calculated route ({activeRoute ? activeRoute.targetCenter.name : 'None saved'})
+          {'\n'}• Last location ({currentLocation ? `${currentLocation.lat.toFixed(4)}, ${currentLocation.lng.toFixed(4)}` : 'None'})
         </Text>
       </SectionCard>
 
       <SectionCard accessibilityPrefs={prefs} style={{ gap: 8 }}>
+        <Text style={styles.sectionHead}>Requires an internet connection</Text>
+        <Text style={styles.subText}>
+          • New PAGASA, PHIVOLCS, or NDRRMC hazard bulletins
+          {'\n'}• Live shelter occupancy or status changes
+          {'\n'}• Starting new live in-app GPS sharing or confirming immediate server revocation
+        </Text>
+      </SectionCard>
+
+      <SectionCard accessibilityPrefs={prefs} style={{ gap: 10 }}>
         <View style={styles.rowBetween}>
           <Text style={styles.sectionHead}>
-            Pending Offline Sync Queue ({offlineWriteQueue.length})
+            Pending sync queue ({offlineWriteQueue.length})
           </Text>
           {offlineWriteQueue.length > 0 && !isEffectivelyOffline && (
             <TouchableOpacity style={styles.smallBtn} onPress={flushOfflineWriteQueue}>
-              <Text style={styles.btnText}>Retry Sync</Text>
+              <Text style={styles.smallBtnText}>Retry sync</Text>
             </TouchableOpacity>
           )}
         </View>
         {offlineWriteQueue.length === 0 ? (
-          <Text style={styles.subText}>No pending offline writes queued for sync.</Text>
+          <Text style={styles.subText}>All changes are up to date.</Text>
         ) : (
           offlineWriteQueue.map((op) => (
             <View key={op.id} style={styles.queueItem}>
               <Text style={styles.rowTitle}>{op.payloadSummary}</Text>
               <Text style={styles.subText}>
-                Type: {op.type} • Status: {op.status.toUpperCase()} • Retries: {op.retryCount}
-                {op.lastError ? `\nLast error: ${op.lastError}` : ''}
+                Status: {op.status} · Attempts: {op.retryCount}
+                {op.lastError ? `\n${op.lastError}` : ''}
               </Text>
             </View>
           ))
@@ -150,7 +155,7 @@ export default function OfflineModeScreen() {
       </SectionCard>
 
       <SectionCard accessibilityPrefs={prefs} style={{ gap: 6 }}>
-        <Text style={styles.sectionHead}>Personal Data Protection Notice</Text>
+        <Text style={styles.sectionHead}>Data privacy on this device</Text>
         <Text style={styles.subText}>{storageSecurityNotice}</Text>
         {storageError && <Text style={styles.errText}>{storageError}</Text>}
       </SectionCard>
@@ -160,51 +165,66 @@ export default function OfflineModeScreen() {
 
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: COLORS.bg },
-  content: { padding: SPACING.md, paddingBottom: 40, gap: 12, maxWidth: 820, width: '100%', alignSelf: 'center' },
-  rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' },
-  title: { fontWeight: '900', color: COLORS.textPrimary },
-  sectionHead: { fontSize: 14, fontWeight: '800', color: COLORS.navy900 },
-  subText: { fontSize: 12, color: COLORS.textSecondary, lineHeight: 18 },
+  content: {
+    padding: SPACING.lg,
+    paddingBottom: 40,
+    gap: 14,
+    maxWidth: 780,
+    width: '100%',
+    alignSelf: 'center',
+  },
+  rowBetween: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    flexWrap: 'wrap',
+  },
+  title: { fontWeight: '700', color: COLORS.textPrimary },
+  sectionHead: { fontSize: 15, fontWeight: '700', color: COLORS.textPrimary },
+  subText: { fontSize: 13, color: COLORS.textSecondary, lineHeight: 20 },
   statRow: { flexDirection: 'row', gap: 8, flexWrap: 'wrap' },
   statBox: {
     flex: 1,
-    minWidth: 140,
+    minWidth: 120,
     backgroundColor: COLORS.surfaceMuted,
-    borderWidth: 1,
-    borderColor: COLORS.border,
     borderRadius: RADIUS.md,
-    padding: 10,
+    padding: 12,
   },
-  statKicker: { fontSize: 10, fontWeight: '800', color: COLORS.textMuted },
-  statVal: { fontSize: 14, fontWeight: '900', color: COLORS.navy900, marginTop: 2 },
+  statKicker: { fontSize: 12, color: COLORS.textMuted },
+  statVal: { fontSize: 15, fontWeight: '700', color: COLORS.textPrimary, marginTop: 3 },
   toggleRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 12,
     backgroundColor: COLORS.surfaceMuted,
-    padding: 12,
+    padding: 14,
     borderRadius: RADIUS.md,
-    borderWidth: 1,
-    borderColor: COLORS.border,
   },
-  rowTitle: { fontSize: 13, fontWeight: '800', color: COLORS.textPrimary },
+  rowTitle: { fontSize: 14, fontWeight: '600', color: COLORS.textPrimary },
   primaryBtn: {
-    backgroundColor: COLORS.navy900,
-    paddingVertical: 13,
+    backgroundColor: COLORS.primaryDark,
     borderRadius: RADIUS.md,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
+    paddingHorizontal: 16,
   },
-  smallBtn: { backgroundColor: COLORS.safe, paddingHorizontal: 11, paddingVertical: 7, borderRadius: RADIUS.sm },
-  btnText: { color: '#FFFFFF', fontSize: 13, fontWeight: '800' },
+  btnText: { color: '#FFFFFF', fontSize: 15, fontWeight: '600' },
+  smallBtn: {
+    minHeight: 36,
+    backgroundColor: COLORS.primarySoft,
+    paddingHorizontal: 12,
+    borderRadius: RADIUS.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  smallBtnText: { color: COLORS.primaryDark, fontSize: 13, fontWeight: '600' },
   queueItem: {
     backgroundColor: COLORS.surfaceMuted,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    borderRadius: RADIUS.sm,
-    padding: 9,
+    borderRadius: RADIUS.md,
+    padding: 12,
   },
-  errText: { fontSize: 12, color: COLORS.danger, fontWeight: '700' },
+  errText: { fontSize: 13, color: COLORS.danger, fontWeight: '600' },
 });

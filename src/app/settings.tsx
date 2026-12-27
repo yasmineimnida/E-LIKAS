@@ -9,179 +9,227 @@ import {
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { Badge, SafetyDisclaimerCard, SectionCard } from '../components/CommonUI';
+import { SafetyDisclaimerCard, SectionCard } from '../components/CommonUI';
 import { useELikas } from '../context/ELikasContext';
 import { OFFICIAL_AGENCY_REFERENCE_LINKS } from '../data/camarinesNorteReference';
-import { COLORS, RADIUS, scaledFont, SPACING } from '../theme/tokens';
+import { COLORS, RADIUS, scaledFont, SPACING, touchMinHeight } from '../theme/tokens';
 
 /**
- * Screen 20: General Settings
- * Hub connecting all civilian settings screens, explicit Live vs Isolated Demonstration
- * Mode toggle, backend/auth configuration status, official policy links, cache clear, and sign-out.
+ * Screen 20: Settings
+ * Clean grouped menu for profile, permissions, offline readiness, one-tap Try demo / Exit demo,
+ * data policies, local cache clearing, and sign in / sign out.
  */
 export default function GeneralSettingsScreen() {
   const router = useRouter();
   const {
     authSession,
     profile,
-    firebaseConfigured,
-    backendConfigured,
+    gpsPermission,
+    notificationPermission,
+    cacheSavedAt,
     dataSourceMode,
-    setDataSourceMode,
+    enterDemoMode,
+    requestDeviceGps,
     storageSecurityNotice,
     clearCurrentUserCache,
     signOutUser,
   } = useELikas();
 
   const prefs = profile.accessibilityPrefs;
+  const minH = touchMinHeight(prefs);
 
   const navLinks = [
-    { label: 'Civilian Safety Profile', icon: 'person-outline' as const, path: '/profile' as const },
-    { label: 'Accessibility Settings', icon: 'accessibility-outline' as const, path: '/accessibility' as const },
-    { label: 'Notification Settings', icon: 'notifications-outline' as const, path: '/notification-settings' as const },
-    { label: 'Offline Mode & Cached Data', icon: 'cloud-offline-outline' as const, path: '/offline' as const },
-    { label: 'Personal Evacuation History', icon: 'time-outline' as const, path: '/history' as const },
-    { label: 'Emergency Hotline Directory', icon: 'call-outline' as const, path: '/hotlines' as const },
-    { label: 'Mark as Safe Check-In', icon: 'checkmark-done-circle-outline' as const, path: '/mark-safe' as const },
-    { label: 'View Onboarding Guide', icon: 'book-outline' as const, path: '/onboarding' as const },
+    { label: 'Safety profile', icon: 'person-outline' as const, path: '/profile' as const },
+    { label: 'Accessibility & text size', icon: 'accessibility-outline' as const, path: '/accessibility' as const },
+    { label: 'Notifications', icon: 'notifications-outline' as const, path: '/notification-settings' as const },
+    { label: 'Offline & cached data', icon: 'cloud-offline-outline' as const, path: '/offline' as const },
+    { label: 'Evacuation history', icon: 'time-outline' as const, path: '/history' as const },
+    { label: 'Emergency hotlines', icon: 'call-outline' as const, path: '/hotlines' as const },
+    { label: 'Welcome screen', icon: 'book-outline' as const, path: '/onboarding' as const },
   ];
 
-  return (
-    <ScrollView style={styles.page} contentContainerStyle={styles.content}>
-      {/* Data Source Mode Selector */}
-      <SectionCard accessibilityPrefs={prefs} style={{ gap: 10 }}>
-        <View style={styles.rowBetween}>
-          <Text style={[styles.title, { fontSize: scaledFont(16, prefs) }]}>
-            Data Source Mode
-          </Text>
-          <Badge
-            label={dataSourceMode === 'demo' ? 'ISOLATED DEMO' : 'LIVE MODE'}
-            color={dataSourceMode === 'demo' ? COLORS.violet : COLORS.safe}
-            bg={dataSourceMode === 'demo' ? COLORS.violetBg : COLORS.safeBg}
-          />
-        </View>
-        <Text style={styles.subText}>
-          Live Mode connects only to configured authoritative backend feeds and never invents data. Isolated Demonstration Mode loads clearly labeled sample Camarines Norte hazards and shelters for testing.
-        </Text>
-        <View style={styles.rowGap}>
-          <TouchableOpacity
-            style={[
-              styles.modeBtn,
-              dataSourceMode === 'live' && styles.modeBtnActive,
-            ]}
-            onPress={() => setDataSourceMode('live')}
-          >
-            <Text
-              style={[
-                styles.modeBtnText,
-                dataSourceMode === 'live' && { color: '#FFFFFF' },
-              ]}
-            >
-              Live Backend Mode
-            </Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={[
-              styles.modeBtn,
-              dataSourceMode === 'demo' && {
-                backgroundColor: COLORS.violet,
-                borderColor: COLORS.violet,
-              },
-            ]}
-            onPress={() => setDataSourceMode('demo')}
-          >
-            <Text
-              style={[
-                styles.modeBtnText,
-                dataSourceMode === 'demo' && { color: '#FFFFFF' },
-              ]}
-            >
-              Isolated Demonstration Mode
-            </Text>
-          </TouchableOpacity>
-        </View>
-      </SectionCard>
+  const goHomeCleanly = () => {
+    try {
+      if (router.canDismiss()) {
+        router.dismissAll();
+      }
+    } catch {
+      // Safe no-op when already at root
+    }
+    router.replace('/(tabs)');
+  };
 
-      {/* Navigation Hub */}
-      <SectionCard accessibilityPrefs={prefs} style={{ gap: 4 }}>
-        <Text style={[styles.title, { fontSize: scaledFont(16, prefs), marginBottom: 6 }]}>
-          Account &amp; Safety Settings
+  const handleEnterDemo = async () => {
+    await enterDemoMode();
+    goHomeCleanly();
+  };
+
+  return (
+    <ScrollView
+      style={styles.page}
+      contentContainerStyle={styles.content}
+      showsVerticalScrollIndicator={false}
+    >
+      {/* Personal & Safety Preferences */}
+      <SectionCard accessibilityPrefs={prefs} style={styles.listCard}>
+        <Text style={[styles.sectionTitle, { fontSize: scaledFont(15, prefs) }]}>
+          Account &amp; safety
         </Text>
-        {navLinks.map((item) => (
+        {navLinks.map((item, idx) => (
           <TouchableOpacity
             key={item.path}
-            style={styles.navRow}
+            style={[
+              styles.navRow,
+              { minHeight: minH },
+              idx > 0 && styles.rowBorder,
+            ]}
             onPress={() => router.push(item.path)}
           >
-            <Ionicons name={item.icon} size={19} color={COLORS.navy900} />
-            <Text style={[styles.navLabel, { fontSize: scaledFont(14, prefs) }]}>
+            <Ionicons name={item.icon} size={20} color={COLORS.primary} />
+            <Text style={[styles.navLabel, { fontSize: scaledFont(15, prefs) }]}>
               {item.label}
             </Text>
             <Ionicons name="chevron-forward" size={18} color={COLORS.textMuted} />
           </TouchableOpacity>
         ))}
+
+        {dataSourceMode !== 'demo' && (
+          <TouchableOpacity
+            style={[styles.navRow, styles.rowBorder, { minHeight: minH }]}
+            onPress={handleEnterDemo}
+          >
+            <Ionicons name="play-circle-outline" size={20} color={COLORS.primary} />
+            <Text style={[styles.navLabel, { fontSize: scaledFont(15, prefs) }]}>
+              Try demo
+            </Text>
+            <Ionicons name="chevron-forward" size={18} color={COLORS.textMuted} />
+          </TouchableOpacity>
+        )}
       </SectionCard>
 
-      {/* Environment & Official Policies */}
-      <SectionCard accessibilityPrefs={prefs} style={{ gap: 8 }}>
-        <Text style={[styles.title, { fontSize: scaledFont(15, prefs) }]}>
-          Backend &amp; Data Attribution
+      {/* Device Permissions & Readiness (moved cleanly out of Welcome first impression) */}
+      <SectionCard accessibilityPrefs={prefs} style={styles.listCard}>
+        <Text style={[styles.sectionTitle, { fontSize: scaledFont(15, prefs) }]}>
+          Device readiness
         </Text>
-        <Text style={styles.subText}>
-          • Firebase Authentication: {firebaseConfigured ? 'Configured' : 'Not configured in .env'}
-          {'\n'}• Authoritative Express/PostgreSQL API: {backendConfigured ? 'Configured' : 'Not configured in .env'}
-          {'\n'}• {storageSecurityNotice}
-        </Text>
+
         <TouchableOpacity
-          onPress={() =>
-            Linking.openURL(OFFICIAL_AGENCY_REFERENCE_LINKS.osmTilePolicy.url)
-          }
+          style={[styles.navRow, { minHeight: minH }]}
+          onPress={requestDeviceGps}
         >
-          <Text style={styles.linkText}>OpenStreetMap Tile Usage Policy ↗</Text>
+          <Ionicons name="locate-outline" size={20} color={COLORS.primary} />
+          <View style={{ flex: 1 }}>
+            <Text style={[styles.navLabel, { fontSize: scaledFont(15, prefs) }]}>
+              Location access
+            </Text>
+            <Text style={styles.rowSub}>
+              {gpsPermission === 'granted'
+                ? 'Allowed for device GPS routing'
+                : gpsPermission === 'denied'
+                ? 'Denied — using manual pins only'
+                : 'Tap to allow device GPS'}
+            </Text>
+          </View>
+          <Ionicons name="chevron-forward" size={18} color={COLORS.textMuted} />
         </TouchableOpacity>
+
         <TouchableOpacity
-          onPress={() =>
-            Linking.openURL(OFFICIAL_AGENCY_REFERENCE_LINKS.pagasaCapFeed.wmoUrl)
-          }
+          style={[styles.navRow, styles.rowBorder, { minHeight: minH }]}
+          onPress={() => router.push('/notification-settings')}
         >
-          <Text style={styles.linkText}>WMO Alerting Authority Register (#127 PAGASA) ↗</Text>
+          <Ionicons name="notifications-outline" size={20} color={COLORS.primary} />
+          <View style={{ flex: 1 }}>
+            <Text style={[styles.navLabel, { fontSize: scaledFont(15, prefs) }]}>
+              Alert permissions
+            </Text>
+            <Text style={styles.rowSub}>
+              {notificationPermission === 'granted' ? 'Enabled' : 'Not enabled yet'}
+            </Text>
+          </View>
+          <Ionicons name="chevron-forward" size={18} color={COLORS.textMuted} />
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={[styles.navRow, styles.rowBorder, { minHeight: minH }]}
+          onPress={() => router.push('/offline')}
+        >
+          <Ionicons name="download-outline" size={20} color={COLORS.primary} />
+          <View style={{ flex: 1 }}>
+            <Text style={[styles.navLabel, { fontSize: scaledFont(15, prefs) }]}>
+              Offline pack
+            </Text>
+            <Text style={styles.rowSub}>
+              {cacheSavedAt
+                ? `Saved at ${new Date(cacheSavedAt).toLocaleTimeString([], {
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  })}`
+                : 'Save local road network and hotlines'}
+            </Text>
+          </View>
+          <Ionicons name="chevron-forward" size={18} color={COLORS.textMuted} />
         </TouchableOpacity>
       </SectionCard>
 
-      {/* Account & Cache Controls */}
-      <SectionCard accessibilityPrefs={prefs} style={{ gap: 8 }}>
+      {/* Account & Storage */}
+      <SectionCard accessibilityPrefs={prefs} style={{ gap: 10 }}>
+        <Text style={[styles.sectionTitle, { fontSize: scaledFont(15, prefs) }]}>
+          Account &amp; storage
+        </Text>
+        <Text style={styles.rowSub}>{storageSecurityNotice}</Text>
+
         {authSession.mode === 'authenticated' ? (
           <TouchableOpacity
-            style={styles.dangerBtn}
+            style={[styles.dangerBtn, { minHeight: minH }]}
             onPress={async () => {
               await signOutUser();
               router.replace('/onboarding');
             }}
           >
             <Text style={styles.dangerBtnText}>
-              Sign Out ({authSession.email})
+              Sign out ({authSession.email})
             </Text>
           </TouchableOpacity>
         ) : (
           <View style={styles.rowGap}>
             <TouchableOpacity
-              style={[styles.primaryBtn, { flex: 1 }]}
+              style={[styles.primaryBtn, { flex: 1, minHeight: minH }]}
               onPress={() => router.push('/login')}
             >
-              <Text style={styles.btnText}>Sign In</Text>
+              <Text style={styles.btnText}>Sign in</Text>
             </TouchableOpacity>
             <TouchableOpacity
-              style={[styles.outlineBtn, { flex: 1 }]}
+              style={[styles.outlineBtn, { flex: 1, minHeight: minH }]}
               onPress={() => router.push('/register')}
             >
-              <Text style={styles.outlineBtnText}>Create Account</Text>
+              <Text style={styles.outlineBtnText}>Create account</Text>
             </TouchableOpacity>
           </View>
         )}
 
-        <TouchableOpacity style={styles.outlineBtn} onPress={clearCurrentUserCache}>
-          <Text style={styles.outlineBtnText}>Clear Scoped Local Cache</Text>
+        <TouchableOpacity
+          style={[styles.outlineBtn, { minHeight: minH }]}
+          onPress={clearCurrentUserCache}
+        >
+          <Text style={styles.outlineBtnText}>Clear saved local cache</Text>
         </TouchableOpacity>
+
+        <View style={styles.policyLinks}>
+          <TouchableOpacity
+            onPress={() =>
+              Linking.openURL(OFFICIAL_AGENCY_REFERENCE_LINKS.osmTilePolicy.url)
+            }
+          >
+            <Text style={styles.linkText}>OpenStreetMap tile policy</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            onPress={() =>
+              Linking.openURL(OFFICIAL_AGENCY_REFERENCE_LINKS.pagasaCapFeed.wmoUrl)
+            }
+          >
+            <Text style={styles.linkText}>WMO PAGASA register</Text>
+          </TouchableOpacity>
+        </View>
       </SectionCard>
 
       <SafetyDisclaimerCard accessibilityPrefs={prefs} />
@@ -191,50 +239,73 @@ export default function GeneralSettingsScreen() {
 
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: COLORS.bg },
-  content: { padding: SPACING.md, paddingBottom: 40, gap: 12, maxWidth: 780, width: '100%', alignSelf: 'center' },
-  rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
-  rowGap: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
-  title: { fontWeight: '900', color: COLORS.textPrimary },
-  subText: { fontSize: 12, color: COLORS.textSecondary, lineHeight: 18 },
-  modeBtn: {
-    flex: 1,
-    minWidth: 150,
-    paddingVertical: 11,
-    borderRadius: RADIUS.md,
-    borderWidth: 1,
-    borderColor: COLORS.borderStrong,
-    backgroundColor: COLORS.surfaceMuted,
-    alignItems: 'center',
+  content: {
+    padding: SPACING.lg,
+    paddingBottom: 40,
+    gap: 14,
+    maxWidth: 740,
+    width: '100%',
+    alignSelf: 'center',
   },
-  modeBtnActive: { backgroundColor: COLORS.navy900, borderColor: COLORS.navy900 },
-  modeBtnText: { fontSize: 12, fontWeight: '800', color: COLORS.textPrimary },
+  listCard: { paddingVertical: 16, paddingHorizontal: 18, gap: 2 },
+  rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
+  rowGap: { flexDirection: 'row', alignItems: 'center', gap: 10, flexWrap: 'wrap' },
+  sectionTitle: { fontWeight: '700', color: COLORS.textPrimary, marginBottom: 4 },
   navRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    paddingVertical: 12,
+    paddingVertical: 8,
+  },
+  rowBorder: {
     borderTopWidth: 1,
     borderTopColor: COLORS.border,
   },
-  navLabel: { flex: 1, fontWeight: '700', color: COLORS.textPrimary },
-  linkText: { fontSize: 12, fontWeight: '800', color: COLORS.info },
-  primaryBtn: { backgroundColor: COLORS.navy900, paddingVertical: 12, borderRadius: RADIUS.md, alignItems: 'center' },
-  btnText: { color: '#FFFFFF', fontSize: 13, fontWeight: '800' },
+  navLabel: { flex: 1, fontWeight: '600', color: COLORS.textPrimary },
+  rowSub: { fontSize: 13, color: COLORS.textSecondary, lineHeight: 18, marginTop: 1 },
+  demoActionBtn: {
+    backgroundColor: COLORS.primarySoft,
+    borderRadius: RADIUS.md,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingHorizontal: 16,
+  },
+  demoActionText: { color: COLORS.primaryDark, fontSize: 15, fontWeight: '600' },
+  primaryBtn: {
+    backgroundColor: COLORS.primaryDark,
+    borderRadius: RADIUS.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 16,
+  },
+  btnText: { color: '#FFFFFF', fontSize: 15, fontWeight: '600' },
   outlineBtn: {
     borderWidth: 1,
     borderColor: COLORS.borderStrong,
-    paddingVertical: 11,
+    backgroundColor: COLORS.surface,
     borderRadius: RADIUS.md,
+    flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingHorizontal: 16,
   },
-  outlineBtnText: { color: COLORS.navy900, fontSize: 13, fontWeight: '800' },
+  outlineBtnText: { color: COLORS.textPrimary, fontSize: 14, fontWeight: '600' },
   dangerBtn: {
     backgroundColor: COLORS.dangerBg,
-    borderColor: COLORS.dangerBorder,
-    borderWidth: 1,
-    paddingVertical: 12,
     borderRadius: RADIUS.md,
     alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 16,
   },
-  dangerBtnText: { color: COLORS.danger, fontSize: 13, fontWeight: '800' },
+  dangerBtnText: { color: COLORS.danger, fontSize: 14, fontWeight: '600' },
+  policyLinks: {
+    flexDirection: 'row',
+    gap: 16,
+    paddingTop: 4,
+    flexWrap: 'wrap',
+  },
+  linkText: { fontSize: 13, fontWeight: '600', color: COLORS.primary },
 });

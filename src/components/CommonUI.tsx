@@ -4,7 +4,7 @@ import {
   Text,
   TouchableOpacity,
   View,
-  ViewStyle,
+  type ViewStyle,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import {
@@ -28,6 +28,31 @@ export interface ActiveToastBanner {
   severity: AlertSeverity;
 }
 
+/**
+ * Compact teal navigation mark + clean e-Likas wordmark.
+ */
+export const BrandWordmark: React.FC<{
+  size?: 'sm' | 'md' | 'lg';
+}> = ({ size = 'md' }) => {
+  const box = size === 'lg' ? 40 : size === 'sm' ? 28 : 32;
+  const icon = size === 'lg' ? 22 : size === 'sm' ? 16 : 18;
+  const fontSize = size === 'lg' ? 24 : size === 'sm' ? 17 : 19;
+
+  return (
+    <View style={styles.brandRow}>
+      <View
+        style={[
+          styles.brandMark,
+          { width: box, height: box, borderRadius: Math.round(box * 0.34) },
+        ]}
+      >
+        <Ionicons name="navigate" size={icon} color="#FFFFFF" />
+      </View>
+      <Text style={[styles.brandText, { fontSize }]}>e-Likas</Text>
+    </View>
+  );
+};
+
 export const Badge: React.FC<{
   label: string;
   color: string;
@@ -38,10 +63,10 @@ export const Badge: React.FC<{
   <View
     style={[
       styles.badge,
-      { backgroundColor: bg, borderColor: borderColor ?? color + '33' },
+      { backgroundColor: bg, borderColor: borderColor ?? 'transparent' },
     ]}
   >
-    <Text style={[styles.badgeText, { color, fontSize: large ? 13 : 11 }]}>
+    <Text style={[styles.badgeText, { color, fontSize: large ? 13 : 12 }]}>
       {label}
     </Text>
   </View>
@@ -74,29 +99,31 @@ export const ToastNotificationBar: React.FC<{
     <View
       style={[
         styles.toast,
-        { backgroundColor: meta.bg, borderColor: meta.color },
+        { backgroundColor: COLORS.surface, borderColor: meta.border },
       ]}
     >
-      <Ionicons
-        name={
-          toast.severity === 'critical'
-            ? 'alert-circle'
-            : toast.severity === 'warning'
-            ? 'warning'
-            : 'information-circle'
-        }
-        size={18}
-        color={meta.color}
-      />
+      <View style={[styles.toastDot, { backgroundColor: meta.bg }]}>
+        <Ionicons
+          name={
+            toast.severity === 'critical'
+              ? 'alert-circle-outline'
+              : toast.severity === 'warning'
+              ? 'warning-outline'
+              : 'information-circle-outline'
+          }
+          size={17}
+          color={meta.color}
+        />
+      </View>
       <Text
         numberOfLines={2}
         style={[
           styles.toastInline,
-          { fontSize: scaledFont(12, accessibilityPrefs) },
+          { fontSize: scaledFont(13, accessibilityPrefs) },
         ]}
       >
-        <Text style={[styles.toastTitle, { color: meta.color }]}>
-          {toast.title}:{' '}
+        <Text style={[styles.toastTitle, { color: COLORS.textPrimary }]}>
+          {toast.title}{' '}
         </Text>
         {toast.message}
       </Text>
@@ -105,7 +132,7 @@ export const ToastNotificationBar: React.FC<{
         accessibilityLabel="Dismiss notification"
         style={styles.toastClose}
       >
-        <Ionicons name="close" size={16} color={COLORS.textSecondary} />
+        <Ionicons name="close" size={18} color={COLORS.textMuted} />
       </TouchableOpacity>
     </View>
   );
@@ -118,7 +145,7 @@ export const DataModeStatusStrip: React.FC<{
   lastFetchedAt: string | null;
   pendingWritesCount: number;
   onPressOffline: () => void;
-  onPressSettings: () => void;
+  onExitDemo: () => void;
 }> = ({
   dataSourceMode,
   deviceOnline,
@@ -126,7 +153,7 @@ export const DataModeStatusStrip: React.FC<{
   lastFetchedAt,
   pendingWritesCount,
   onPressOffline,
-  onPressSettings,
+  onExitDemo,
 }) => {
   const effectivelyOffline = !deviceOnline || manualOfflineMode;
   const timeTag = lastFetchedAt
@@ -134,21 +161,30 @@ export const DataModeStatusStrip: React.FC<{
         hour: '2-digit',
         minute: '2-digit',
       })
-    : 'No live fetch';
+    : null;
+
+  if (dataSourceMode !== 'demo' && !effectivelyOffline) {
+    return null;
+  }
 
   return (
     <View>
       {dataSourceMode === 'demo' && (
-        <TouchableOpacity
-          style={styles.demoStrip}
-          onPress={onPressSettings}
-          activeOpacity={0.85}
-        >
-          <Ionicons name="flask" size={14} color={COLORS.demoAccent} />
-          <Text style={styles.demoStripText} numberOfLines={1}>
-            DEMO MODE · Sample data only (not live) · Switch
-          </Text>
-        </TouchableOpacity>
+        <View style={styles.demoStrip}>
+          <View style={styles.demoLabelRow}>
+            <View style={styles.demoDot} />
+            <Text style={styles.demoStripText} numberOfLines={1}>
+              Demo · Sample data
+            </Text>
+          </View>
+          <TouchableOpacity
+            style={styles.demoExitBtn}
+            onPress={onExitDemo}
+            accessibilityLabel="Exit demo mode"
+          >
+            <Text style={styles.demoExitText}>Exit</Text>
+          </TouchableOpacity>
+        </View>
       )}
       {effectivelyOffline && (
         <TouchableOpacity
@@ -156,10 +192,10 @@ export const DataModeStatusStrip: React.FC<{
           onPress={onPressOffline}
           activeOpacity={0.85}
         >
-          <Ionicons name="cloud-offline" size={14} color={COLORS.offlineAccent} />
+          <Ionicons name="cloud-offline-outline" size={15} color={COLORS.offlineAccent} />
           <Text style={styles.offlineTitle} numberOfLines={1}>
-            {!deviceOnline ? 'OFFLINE' : 'OFFLINE MODE'} · Cached ({timeTag})
-            {pendingWritesCount > 0 ? ` · ${pendingWritesCount} queued` : ''}
+            Offline{timeTag ? ` · Saved ${timeTag}` : ' · Local data only'}
+            {pendingWritesCount > 0 ? ` · ${pendingWritesCount} pending` : ''}
           </Text>
           <Ionicons name="chevron-forward" size={14} color={COLORS.offlineAccent} />
         </TouchableOpacity>
@@ -168,15 +204,18 @@ export const DataModeStatusStrip: React.FC<{
   );
 };
 
+/**
+ * Quiet inline safety footnote — replaces heavy boxed disclaimers while preserving
+ * clear official-source attribution.
+ */
 export const SafetyDisclaimerCard: React.FC<{
   accessibilityPrefs?: AccessibilityPreferences;
 }> = ({ accessibilityPrefs }) => (
-  <View style={styles.disclaimerBox}>
-    <Ionicons name="information-circle-outline" size={18} color={COLORS.navy800} />
+  <View style={styles.disclaimerInline}>
     <Text
       style={[
         styles.disclaimerText,
-        { fontSize: scaledFont(11, accessibilityPrefs) },
+        { fontSize: scaledFont(12, accessibilityPrefs) },
       ]}
     >
       {OFFICIAL_SAFETY_DISCLAIMER}
@@ -185,79 +224,126 @@ export const SafetyDisclaimerCard: React.FC<{
 );
 
 const styles = StyleSheet.create({
+  brandRow: { flexDirection: 'row', alignItems: 'center', gap: 9 },
+  brandMark: {
+    backgroundColor: COLORS.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  brandText: {
+    fontWeight: '800',
+    color: COLORS.textPrimary,
+    letterSpacing: -0.4,
+  },
   badge: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
     borderRadius: RADIUS.pill,
     borderWidth: 1,
     alignSelf: 'flex-start',
   },
-  badgeText: { fontWeight: '700', letterSpacing: 0.2 },
+  badgeText: { fontWeight: '600' },
   card: {
     backgroundColor: COLORS.surface,
     borderRadius: RADIUS.lg,
-    padding: SPACING.lg,
+    padding: SPACING.xl,
     borderWidth: 1,
     borderColor: COLORS.border,
-    shadowColor: '#0F172A',
-    shadowOpacity: 0.04,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 2 },
-    elevation: 2,
+    shadowColor: '#0F1B2D',
+    shadowOpacity: 0.03,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 1,
   },
   cardHighContrast: {
-    borderWidth: 2.5,
-    borderColor: COLORS.navy900,
-    padding: SPACING.xl,
+    borderWidth: 2,
+    borderColor: COLORS.textPrimary,
+    padding: SPACING.xxl,
   },
   toast: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderWidth: 1.5,
+    gap: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderWidth: 1,
     borderRadius: RADIUS.md,
-    marginHorizontal: 12,
-    marginTop: 6,
+    marginHorizontal: 16,
+    marginTop: 8,
+    marginBottom: 2,
+    shadowColor: '#0F1B2D',
+    shadowOpacity: 0.06,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 2,
   },
-  toastInline: { flex: 1, color: COLORS.textPrimary, lineHeight: 16 },
-  toastTitle: { fontWeight: '800' },
-  toastClose: { padding: 4 },
+  toastDot: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  toastInline: { flex: 1, color: COLORS.textSecondary, lineHeight: 18 },
+  toastTitle: { fontWeight: '700' },
+  toastClose: {
+    width: 32,
+    height: 32,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   demoStrip: {
     backgroundColor: COLORS.demoBg,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
+    paddingLeft: 16,
+    paddingRight: 8,
+    minHeight: 44,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    justifyContent: 'space-between',
+    gap: 10,
   },
-  demoStripText: { color: '#EDE9FE', fontSize: 11, fontWeight: '700', flex: 1 },
+  demoLabelRow: { flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 },
+  demoDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+    backgroundColor: COLORS.demoAccent,
+  },
+  demoStripText: { color: COLORS.demoText, fontSize: 13, fontWeight: '600' },
+  demoExitBtn: {
+    minHeight: 44,
+    minWidth: 56,
+    paddingHorizontal: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  demoExitText: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '700',
+    backgroundColor: 'rgba(255,255,255,0.16)',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: RADIUS.pill,
+    overflow: 'hidden',
+  },
   offlineStrip: {
     backgroundColor: COLORS.offlineBg,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
+    paddingHorizontal: 16,
+    paddingVertical: 7,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 7,
-    borderBottomWidth: 1.5,
-    borderBottomColor: COLORS.offlineAccent,
-  },
-  offlineTitle: { color: COLORS.offlineAccent, fontSize: 11, fontWeight: '800', flex: 1 },
-  disclaimerBox: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
     gap: 8,
-    backgroundColor: COLORS.navy100,
-    borderRadius: RADIUS.md,
-    padding: 12,
-    borderWidth: 1,
-    borderColor: COLORS.borderStrong,
+  },
+  offlineTitle: { color: COLORS.offlineAccent, fontSize: 12, fontWeight: '600', flex: 1 },
+  disclaimerInline: {
+    paddingHorizontal: 4,
+    paddingTop: 6,
+    paddingBottom: 12,
   },
   disclaimerText: {
-    flex: 1,
-    color: COLORS.navy900,
-    lineHeight: 16,
-    fontWeight: '600',
+    color: COLORS.textMuted,
+    lineHeight: 18,
+    textAlign: 'center',
   },
 });

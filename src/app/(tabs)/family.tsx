@@ -12,18 +12,16 @@ import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Badge, SafetyDisclaimerCard, SectionCard } from '../../components/CommonUI';
 import { useELikas } from '../../context/ELikasContext';
-import { COLORS, RADIUS, scaledFont, SPACING } from '../../theme/tokens';
+import { COLORS, RADIUS, scaledFont, SPACING, touchMinHeight } from '../../theme/tokens';
 
 const DURATION_OPTIONS = [1, 4, 12, 24];
 
 /**
- * Screen 13: Family & Consent-Based Location Sharing Screen
+ * Screen 13: Family & Consent-Based Location Sharing
  * - Sharing is OFF by default.
- * - Live in-app GPS sharing requires: signed-in account, real device GPS,
- *   selected contacts whose invitation was independently ACCEPTED by the recipient,
- *   explicit consent confirmation, and bounded expiration with instant revocation.
- * - Includes recipient UI to accept/decline incoming invitations and view locations shared with you.
- * - Includes manual SMS composition with honest outcome statuses (never claims delivery).
+ * - Requires signed-in account, verified recipient acceptance, real device GPS,
+ *   explicit consent, and bounded duration with instant revocation.
+ * - No real sharing or SMS actions fire during Demo mode.
  */
 export default function FamilyLocationSharingScreen() {
   const router = useRouter();
@@ -54,21 +52,19 @@ export default function FamilyLocationSharingScreen() {
   } = useELikas();
 
   const prefs = profile.accessibilityPrefs;
+  const minH = touchMinHeight(prefs);
 
-  // Add contact form
   const [name, setName] = useState('');
   const [relationship, setRelationship] = useState('');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [isAppUser, setIsAppUser] = useState(false);
 
-  // Consent live sharing state
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [durationHours, setDurationHours] = useState(4);
   const [consentChecked, setConsentChecked] = useState(false);
   const [shareError, setShareError] = useState<string | null>(null);
 
-  // Manual SMS state
   const [smsRecipientIds, setSmsRecipientIds] = useState<string[]>([]);
   const [smsIncludeCoords, setSmsIncludeCoords] = useState(false);
   const [smsNote, setSmsNote] = useState('');
@@ -81,7 +77,7 @@ export default function FamilyLocationSharingScreen() {
     if (!name.trim() || !phone.trim()) return;
     if (isAppUser && !email.trim()) {
       setShareError(
-        'Enter the contact’s email address so the backend can send a verifiable invitation to their account.'
+        'Enter the contact’s email address so they can receive and accept your invitation.'
       );
       return;
     }
@@ -120,22 +116,23 @@ export default function FamilyLocationSharingScreen() {
     <ScrollView
       style={styles.page}
       contentContainerStyle={[styles.content, isWide && styles.contentWide]}
+      showsVerticalScrollIndicator={false}
     >
-      {/* Active Live GPS Share Status Card */}
-      <SectionCard accessibilityPrefs={prefs} style={{ gap: 10 }}>
+      {/* Consent-Based Live GPS Sharing */}
+      <SectionCard accessibilityPrefs={prefs} style={{ gap: 12 }}>
         <View style={styles.rowBetween}>
-          <Text style={[styles.cardTitle, { fontSize: scaledFont(16, prefs) }]}>
-            Consent-Based Live GPS Sharing
+          <Text style={[styles.cardTitle, { fontSize: scaledFont(17, prefs) }]}>
+            Live location sharing
           </Text>
           <Badge
             label={
               shareSession?.active
                 ? isLiveGpsWatchActive
-                  ? 'LIVE GPS ACTIVE'
-                  : 'SESSION ACTIVE'
+                  ? 'Sharing live'
+                  : 'Session active'
                 : shareSession?.revocationPendingSync
-                ? 'STOPPED (REVOKE PENDING SYNC)'
-                : 'SHARING OFF'
+                ? 'Revoke pending sync'
+                : 'Off'
             }
             color={
               shareSession?.active
@@ -155,13 +152,13 @@ export default function FamilyLocationSharingScreen() {
         </View>
 
         <Text style={styles.subText}>
-          Location sharing is strictly OFF by default, civilian-to-civilian only, and never shared with administrative or responder accounts. Live GPS sharing requires signing in, an accepted invitation from the recipient, real device GPS, explicit consent, and an expiration limit.
+          Off by default and private to family members who accept your invitation. Requires real device GPS, your confirmation, and an automatic time limit.
         </Text>
 
         {shareSession?.revocationPendingSync && (
           <View style={styles.warnBox}>
             <Text style={styles.warnText}>
-              Local GPS updates have stopped immediately, but server-side revocation is pending sync until internet connectivity returns. Recipients may still see your last previously synced point until synced.
+              Local GPS updates have stopped. Server revocation will finish automatically once your connection returns.
             </Text>
           </View>
         )}
@@ -175,133 +172,131 @@ export default function FamilyLocationSharingScreen() {
         {shareSession?.active ? (
           <View style={styles.activeShareBox}>
             <Text style={styles.activeShareText}>
-              Authorized recipients: {shareSession.selectedRecipientIds.length} accepted contact(s)
-              {'\n'}Expires automatically: {new Date(shareSession.expiresAt).toLocaleString()}
+              Shared with {shareSession.selectedRecipientIds.length} accepted contact(s)
+              {'\n'}Ends automatically at {new Date(shareSession.expiresAt).toLocaleTimeString()}
               {shareSession.lastSharedPoint
                 ? `\nLast synced GPS: ${shareSession.lastSharedPoint.lat.toFixed(5)}, ${shareSession.lastSharedPoint.lng.toFixed(5)}`
                 : ''}
             </Text>
             <TouchableOpacity
-              style={styles.revokeBtn}
+              style={[styles.revokeBtn, { minHeight: minH }]}
               onPress={stopAndRevokeLocationShare}
             >
-              <Ionicons name="stop-circle" size={18} color="#FFFFFF" />
-              <Text style={styles.btnText}>Stop Sharing &amp; Revoke Access Immediately</Text>
+              <Ionicons name="stop-circle-outline" size={19} color="#FFFFFF" />
+              <Text style={styles.btnText}>Stop sharing &amp; revoke access</Text>
             </TouchableOpacity>
           </View>
+        ) : dataSourceMode === 'demo' ? (
+          <View style={styles.infoBox}>
+            <Text style={styles.label}>Practice-only preview</Text>
+            <Text style={styles.subText}>
+              Live location sharing and SMS messages are not sent while viewing sample data. Use Exit above to share with real contacts.
+            </Text>
+          </View>
+        ) : authSession.mode !== 'authenticated' ? (
+          <View style={styles.infoBox}>
+            <Text style={styles.subText}>
+              Sign in to share your live location in-app with trusted family members. You can still prepare manual SMS updates below.
+            </Text>
+            <TouchableOpacity
+              style={[styles.primaryBtn, { minHeight: minH }]}
+              onPress={() => router.push('/login')}
+            >
+              <Text style={styles.btnText}>Sign in</Text>
+            </TouchableOpacity>
+          </View>
+        ) : !backendConfigured ? (
+          <View style={styles.infoBox}>
+            <Text style={styles.subText}>
+              In-app live location sharing is unavailable on this build. You can still send manual SMS updates below.
+            </Text>
+          </View>
         ) : (
-          <View style={{ gap: 10 }}>
-            {authSession.mode !== 'authenticated' ? (
-              <View style={styles.infoBox}>
-                <Text style={styles.subText}>
-                  Sign in to a civilian account to use live in-app family location sharing. Guests can still compose manual SMS updates below.
-                </Text>
-                <TouchableOpacity
-                  style={styles.smallNavyBtn}
-                  onPress={() => router.push('/login')}
-                >
-                  <Text style={styles.btnText}>Sign In</Text>
-                </TouchableOpacity>
-              </View>
-            ) : !backendConfigured ? (
-              <View style={styles.infoBox}>
-                <Text style={styles.subText}>
-                  Configure EXPO_PUBLIC_API_BASE_URL to enable backend-enforced recipient invitations and live GPS sharing.
-                </Text>
-              </View>
-            ) : dataSourceMode === 'demo' ? (
-              <View style={styles.infoBox}>
-                <Text style={styles.subText}>
-                  Live GPS sharing is disabled in Isolated Demonstration Mode so sample coordinates are never transmitted.
-                </Text>
-              </View>
+          <View style={{ gap: 12 }}>
+            <Text style={styles.label}>
+              1. Choose accepted contacts ({acceptedAppContacts.length} ready)
+            </Text>
+            {acceptedAppContacts.length === 0 ? (
+              <Text style={styles.subText}>
+                Invite a family member below. They must sign in with a verified email and accept before live sharing can begin.
+              </Text>
             ) : (
-              <>
-                <Text style={styles.label}>
-                  1. Select Accepted e-Likas Contacts ({acceptedAppContacts.length} eligible)
-                </Text>
-                {acceptedAppContacts.length === 0 ? (
-                  <Text style={styles.subText}>
-                    No contacts have accepted an in-app invitation yet. Invite a family member below; they must accept from their own signed-in account.
-                  </Text>
-                ) : (
-                  <View style={styles.chipWrap}>
-                    {acceptedAppContacts.map((ct) => {
-                      const on = selectedIds.includes(ct.id);
-                      return (
-                        <TouchableOpacity
-                          key={ct.id}
-                          style={[styles.selChip, on && styles.selChipOn]}
-                          onPress={() => toggleId(selectedIds, ct.id, setSelectedIds)}
-                        >
-                          <Text style={[styles.selChipText, on && { color: '#FFFFFF' }]}>
-                            {on ? '✓ ' : ''}
-                            {ct.name}
-                          </Text>
-                        </TouchableOpacity>
-                      );
-                    })}
-                  </View>
-                )}
-
-                <Text style={styles.label}>2. Automatic Expiration Duration</Text>
-                <View style={styles.rowGap}>
-                  {DURATION_OPTIONS.map((hrs) => (
+              <View style={styles.chipWrap}>
+                {acceptedAppContacts.map((ct) => {
+                  const on = selectedIds.includes(ct.id);
+                  return (
                     <TouchableOpacity
-                      key={hrs}
-                      style={[styles.selChip, durationHours === hrs && styles.selChipOn]}
-                      onPress={() => setDurationHours(hrs)}
+                      key={ct.id}
+                      style={[styles.selChip, on && styles.selChipOn]}
+                      onPress={() => toggleId(selectedIds, ct.id, setSelectedIds)}
                     >
-                      <Text
-                        style={[
-                          styles.selChipText,
-                          durationHours === hrs && { color: '#FFFFFF' },
-                        ]}
-                      >
-                        {hrs}h
+                      <Text style={[styles.selChipText, on && styles.selChipTextOn]}>
+                        {ct.name}
                       </Text>
                     </TouchableOpacity>
-                  ))}
-                </View>
+                  );
+                })}
+              </View>
+            )}
 
+            <Text style={styles.label}>2. Duration</Text>
+            <View style={styles.rowGap}>
+              {DURATION_OPTIONS.map((hrs) => (
                 <TouchableOpacity
-                  style={styles.consentRow}
-                  onPress={() => setConsentChecked((v) => !v)}
+                  key={hrs}
+                  style={[styles.selChip, durationHours === hrs && styles.selChipOn]}
+                  onPress={() => setDurationHours(hrs)}
                 >
-                  <Ionicons
-                    name={consentChecked ? 'checkbox' : 'square-outline'}
-                    size={20}
-                    color={COLORS.safe}
-                  />
-                  <Text style={styles.consentText}>
-                    I explicitly consent to share my real device GPS location with the selected accepted recipient(s) for {durationHours} hour(s).
+                  <Text
+                    style={[
+                      styles.selChipText,
+                      durationHours === hrs && styles.selChipTextOn,
+                    ]}
+                  >
+                    {hrs} {hrs === 1 ? 'hour' : 'hours'}
                   </Text>
                 </TouchableOpacity>
+              ))}
+            </View>
 
-                <TouchableOpacity
-                  style={[
-                    styles.startShareBtn,
-                    (!consentChecked || selectedIds.length === 0 || currentLocation?.source !== 'gps') && {
-                      opacity: 0.55,
-                    },
-                  ]}
-                  onPress={handleStartLiveShare}
-                >
-                  <Ionicons name="radio" size={18} color="#FFFFFF" />
-                  <Text style={styles.btnText}>Start Timed Live GPS Sharing</Text>
-                </TouchableOpacity>
-              </>
-            )}
+            <TouchableOpacity
+              style={styles.consentRow}
+              onPress={() => setConsentChecked((v) => !v)}
+            >
+              <Ionicons
+                name={consentChecked ? 'checkbox' : 'square-outline'}
+                size={22}
+                color={COLORS.primary}
+              />
+              <Text style={styles.consentText}>
+                I confirm sharing my live device GPS with the selected contact(s) for {durationHours}{' '}
+                {durationHours === 1 ? 'hour' : 'hours'}.
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[
+                styles.primaryBtn,
+                { minHeight: minH },
+                (!consentChecked ||
+                  selectedIds.length === 0 ||
+                  currentLocation?.source !== 'gps') && { opacity: 0.5 },
+              ]}
+              onPress={handleStartLiveShare}
+            >
+              <Ionicons name="radio-outline" size={18} color="#FFFFFF" />
+              <Text style={styles.btnText}>Start live GPS sharing</Text>
+            </TouchableOpacity>
           </View>
         )}
       </SectionCard>
 
-      {/* Incoming Invitations & Locations Shared With Me (Recipient View) */}
+      {/* Incoming Invitations & Locations Shared With Me */}
       {authSession.mode === 'authenticated' && (
-        <SectionCard accessibilityPrefs={prefs} style={{ gap: 10 }}>
+        <SectionCard accessibilityPrefs={prefs} style={{ gap: 12 }}>
           <View style={styles.rowBetween}>
-            <Text style={[styles.cardTitle, { fontSize: scaledFont(15, prefs) }]}>
-              Family Invitations &amp; Shared With Me
+            <Text style={[styles.cardTitle, { fontSize: scaledFont(16, prefs) }]}>
+              Invitations &amp; shared with me
             </Text>
             <TouchableOpacity style={styles.outlineBtn} onPress={refreshSharedWithMe}>
               <Text style={styles.outlineBtnText}>Refresh</Text>
@@ -311,16 +306,16 @@ export default function FamilyLocationSharingScreen() {
           {!authSession.emailVerified && (
             <View style={styles.warnBox}>
               <Text style={styles.warnText}>
-                Email verification required: Your account email ({authSession.email}) is unverified. Verify your email before receiving or accepting email-matched family location sharing invitations.
+                Verify your email ({authSession.email}) before receiving or accepting family invitations.
               </Text>
-              <View style={[styles.rowGap, { marginTop: 8 }]}>
+              <View style={[styles.rowGap, { marginTop: 10 }]}>
                 <TouchableOpacity
-                  style={styles.smallNavyBtn}
+                  style={styles.primarySmallBtn}
                   onPress={() => {
                     sendVerificationEmail().catch(() => {});
                   }}
                 >
-                  <Text style={styles.btnText}>Send Verification Email</Text>
+                  <Text style={styles.btnText}>Send verification email</Text>
                 </TouchableOpacity>
                 <TouchableOpacity
                   style={styles.outlineBtn}
@@ -328,14 +323,14 @@ export default function FamilyLocationSharingScreen() {
                     refreshEmailVerification().catch(() => {});
                   }}
                 >
-                  <Text style={styles.outlineBtnText}>Refresh Verification Status</Text>
+                  <Text style={styles.outlineBtnText}>Refresh status</Text>
                 </TouchableOpacity>
               </View>
             </View>
           )}
 
           {incomingInvitations.length === 0 ? (
-            <Text style={styles.subText}>No incoming family invitations.</Text>
+            <Text style={styles.subText}>No incoming invitations right now.</Text>
           ) : (
             incomingInvitations.map((inv) => (
               <View key={inv.contactId} style={styles.rowCard}>
@@ -343,31 +338,29 @@ export default function FamilyLocationSharingScreen() {
                   <Text style={styles.itemTitle}>
                     {inv.ownerName} ({inv.relationship})
                   </Text>
-                  <Text style={styles.subText}>
-                    Status: {inv.inviteStatus.toUpperCase()}
-                  </Text>
+                  <Text style={styles.subText}>Status: {inv.inviteStatus}</Text>
                 </View>
                 {inv.inviteStatus === 'pending' && (
                   <View style={styles.rowGap}>
                     <TouchableOpacity
-                      style={[styles.smallBtn, { backgroundColor: COLORS.safe }]}
+                      style={styles.primarySmallBtn}
                       onPress={() =>
                         respondToIncomingInvitation(inv.contactId, 'accepted').catch((e) =>
-                          setShareError(e instanceof Error ? e.message : 'Failed')
+                          setShareError(e instanceof Error ? e.message : 'Unable to accept.')
                         )
                       }
                     >
                       <Text style={styles.btnText}>Accept</Text>
                     </TouchableOpacity>
                     <TouchableOpacity
-                      style={[styles.smallBtn, { backgroundColor: COLORS.danger }]}
+                      style={styles.dangerSmallBtn}
                       onPress={() =>
                         respondToIncomingInvitation(inv.contactId, 'declined').catch((e) =>
-                          setShareError(e instanceof Error ? e.message : 'Failed')
+                          setShareError(e instanceof Error ? e.message : 'Unable to decline.')
                         )
                       }
                     >
-                      <Text style={styles.btnText}>Decline</Text>
+                      <Text style={styles.dangerSmallText}>Decline</Text>
                     </TouchableOpacity>
                   </View>
                 )}
@@ -376,19 +369,19 @@ export default function FamilyLocationSharingScreen() {
           )}
 
           {sharedWithMe.length > 0 && (
-            <View style={{ gap: 6 }}>
-              <Text style={styles.label}>Active Locations Shared With You</Text>
+            <View style={{ gap: 8 }}>
+              <Text style={styles.label}>Shared with you now</Text>
               {sharedWithMe.map((sh) => (
                 <View key={sh.shareId} style={styles.rowCard}>
-                  <Ionicons name="navigate-circle" size={20} color={COLORS.safe} />
+                  <Ionicons name="navigate-circle-outline" size={22} color={COLORS.primary} />
                   <View style={{ flex: 1 }}>
                     <Text style={styles.itemTitle}>{sh.ownerName}</Text>
                     <Text style={styles.subText}>
                       {sh.lastSharedPoint
                         ? `GPS: ${sh.lastSharedPoint.lat.toFixed(5)}, ${sh.lastSharedPoint.lng.toFixed(5)}`
                         : 'Waiting for GPS update'}
-                      {sh.destinationName ? ` • Dest: ${sh.destinationName}` : ''}
-                      {'\n'}Expires: {new Date(sh.expiresAt).toLocaleTimeString()}
+                      {sh.destinationName ? ` · Destination: ${sh.destinationName}` : ''}
+                      {'\n'}Ends at {new Date(sh.expiresAt).toLocaleTimeString()}
                     </Text>
                   </View>
                 </View>
@@ -398,166 +391,193 @@ export default function FamilyLocationSharingScreen() {
         </SectionCard>
       )}
 
-      {/* Personal Emergency Contacts Manager */}
-      <SectionCard accessibilityPrefs={prefs} style={{ gap: 10 }}>
-        <Text style={[styles.cardTitle, { fontSize: scaledFont(15, prefs) }]}>
-          My Emergency Contacts ({contacts.length})
-        </Text>
-        {contacts.length === 0 ? (
-          <Text style={styles.subText}>
-            No emergency contacts added yet. Add trusted family members below.
+      {/* Personal Emergency Contacts + Manual SMS (Split on wide web) */}
+      <View style={[styles.twoCol, isWide && styles.twoColWide]}>
+        <SectionCard
+          accessibilityPrefs={prefs}
+          style={isWide ? { flex: 1, gap: 12 } : { gap: 12 }}
+        >
+          <Text style={[styles.cardTitle, { fontSize: scaledFont(16, prefs) }]}>
+            Emergency contacts ({contacts.length})
           </Text>
-        ) : (
-          contacts.map((ct) => (
-            <View key={ct.id} style={styles.rowCard}>
-              <Ionicons
-                name={ct.isAppUser ? 'phone-portrait' : 'chatbubble-ellipses'}
-                size={18}
-                color={ct.inviteStatus === 'accepted' ? COLORS.safe : COLORS.info}
-              />
-              <View style={{ flex: 1 }}>
-                <Text style={styles.itemTitle}>
-                  {ct.name} ({ct.relationship})
-                </Text>
-                <Text style={styles.subText}>
-                  {ct.phone}
-                  {ct.email ? ` • ${ct.email}` : ''} •{' '}
-                  {ct.isAppUser
-                    ? `App Invite: ${ct.inviteStatus.toUpperCase()}`
-                    : 'SMS Contact Only'}
-                </Text>
-              </View>
-              <TouchableOpacity onPress={() => removeEmergencyContact(ct.id)}>
-                <Ionicons name="trash-outline" size={18} color={COLORS.danger} />
-              </TouchableOpacity>
-            </View>
-          ))
-        )}
 
-        <View style={styles.addBox}>
-          <Text style={styles.label}>Add Family / Emergency Contact</Text>
-          <TextInput
-            style={styles.input}
-            value={name}
-            onChangeText={setName}
-            placeholder="Contact Name *"
-          />
-          <View style={styles.rowGap}>
-            <TextInput
-              style={[styles.input, { flex: 1 }]}
-              value={relationship}
-              onChangeText={setRelationship}
-              placeholder="Relationship"
-            />
-            <TextInput
-              style={[styles.input, { flex: 1 }]}
-              value={phone}
-              onChangeText={setPhone}
-              placeholder="Phone Number *"
-              keyboardType="phone-pad"
-            />
-          </View>
-          <TouchableOpacity
-            style={styles.consentRow}
-            onPress={() => setIsAppUser((v) => !v)}
-          >
-            <Ionicons
-              name={isAppUser ? 'checkbox' : 'square-outline'}
-              size={18}
-              color={COLORS.info}
-            />
+          {contacts.length === 0 ? (
             <Text style={styles.subText}>
-              Invite as e-Likas App User (recipient must sign in &amp; accept invitation)
+              Add family members or trusted contacts for check-ins and optional location sharing.
             </Text>
-          </TouchableOpacity>
-          {isAppUser && (
+          ) : (
+            contacts.map((ct) => (
+              <View key={ct.id} style={styles.rowCard}>
+                <Ionicons
+                  name={ct.isAppUser ? 'phone-portrait-outline' : 'chatbubble-outline'}
+                  size={19}
+                  color={ct.inviteStatus === 'accepted' ? COLORS.primary : COLORS.textSecondary}
+                />
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.itemTitle}>
+                    {ct.name} ({ct.relationship})
+                  </Text>
+                  <Text style={styles.subText}>
+                    {ct.phone}
+                    {ct.email ? ` · ${ct.email}` : ''} ·{' '}
+                    {ct.isAppUser ? `Invite ${ct.inviteStatus}` : 'SMS contact'}
+                  </Text>
+                </View>
+                <TouchableOpacity
+                  style={styles.trashBtn}
+                  onPress={() => removeEmergencyContact(ct.id)}
+                  accessibilityLabel={`Remove ${ct.name}`}
+                >
+                  <Ionicons name="trash-outline" size={18} color={COLORS.danger} />
+                </TouchableOpacity>
+              </View>
+            ))
+          )}
+
+          <View style={styles.addBox}>
+            <Text style={styles.label}>Add a contact</Text>
             <TextInput
               style={styles.input}
-              value={email}
-              onChangeText={setEmail}
-              autoCapitalize="none"
-              keyboardType="email-address"
-              placeholder="Contact's e-Likas Email Address *"
+              value={name}
+              onChangeText={setName}
+              placeholder="Full name"
+              placeholderTextColor={COLORS.textMuted}
             />
-          )}
-          <TouchableOpacity style={styles.smallNavyBtn} onPress={handleAddContact}>
-            <Text style={styles.btnText}>+ Save Emergency Contact</Text>
-          </TouchableOpacity>
-        </View>
-      </SectionCard>
-
-      {/* Manual SMS Composition (Works for Guests & Non-App Contacts) */}
-      <SectionCard accessibilityPrefs={prefs} style={{ gap: 10 }}>
-        <Text style={[styles.cardTitle, { fontSize: scaledFont(15, prefs) }]}>
-          Manual SMS Safety Update (When Supported)
-        </Text>
-        <Text style={styles.subText}>
-          Opens your device SMS composer so you stay in control. e-Likas reports composer opened, cancelled, or unavailable — never claiming carrier delivery.
-        </Text>
-        <View style={styles.chipWrap}>
-          {contacts.map((ct) => {
-            const on = smsRecipientIds.includes(ct.id);
-            return (
-              <TouchableOpacity
-                key={ct.id}
-                style={[styles.selChip, on && styles.selChipOn]}
-                onPress={() => toggleId(smsRecipientIds, ct.id, setSmsRecipientIds)}
-              >
-                <Text style={[styles.selChipText, on && { color: '#FFFFFF' }]}>
-                  {on ? '✓ ' : ''}
-                  {ct.name}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
-        </View>
-        <TouchableOpacity
-          style={styles.consentRow}
-          onPress={() => setSmsIncludeCoords((v) => !v)}
-        >
-          <Ionicons
-            name={smsIncludeCoords ? 'checkbox' : 'square-outline'}
-            size={18}
-            color={COLORS.info}
-          />
-          <Text style={styles.subText}>
-            Explicitly include current coordinates in SMS draft
-          </Text>
-        </TouchableOpacity>
-        <TextInput
-          style={styles.input}
-          value={smsNote}
-          onChangeText={setSmsNote}
-          placeholder="Optional note (e.g., Moving to Lag-on Hub)"
-        />
-        <TouchableOpacity
-          style={[styles.smallNavyBtn, { backgroundColor: COLORS.info }]}
-          onPress={() =>
-            composeSmsLocationUpdate({
-              recipientIds: smsRecipientIds,
-              statusLabel: 'Evacuation Status Update',
-              includeCoordinates: smsIncludeCoords,
-              note: smsNote,
-            })
-          }
-        >
-          <Text style={styles.btnText}>Open SMS Composer</Text>
-        </TouchableOpacity>
-
-        {contactLogs.length > 0 && (
-          <View style={styles.logBox}>
-            <Text style={styles.label}>Recent Sharing &amp; SMS Outcomes</Text>
-            {contactLogs.slice(0, 5).map((log) => (
-              <View key={log.id} style={styles.logRow}>
-                <Text style={styles.logTitle}>
-                  {log.contactName} • {log.outcome.replace(/_/g, ' ').toUpperCase()}
-                </Text>
-                <Text style={styles.subText}>{log.summary}</Text>
-              </View>
-            ))}
+            <View style={styles.rowGap}>
+              <TextInput
+                style={[styles.input, { flex: 1, minWidth: 120 }]}
+                value={relationship}
+                onChangeText={setRelationship}
+                placeholder="Relationship"
+                placeholderTextColor={COLORS.textMuted}
+              />
+              <TextInput
+                style={[styles.input, { flex: 1, minWidth: 130 }]}
+                value={phone}
+                onChangeText={setPhone}
+                placeholder="Phone number"
+                placeholderTextColor={COLORS.textMuted}
+                keyboardType="phone-pad"
+              />
+            </View>
+            <TouchableOpacity
+              style={styles.consentRow}
+              onPress={() => setIsAppUser((v) => !v)}
+            >
+              <Ionicons
+                name={isAppUser ? 'checkbox' : 'square-outline'}
+                size={20}
+                color={COLORS.primary}
+              />
+              <Text style={styles.subText}>
+                Invite to e-Likas app (they must accept from their account)
+              </Text>
+            </TouchableOpacity>
+            {isAppUser && (
+              <TextInput
+                style={styles.input}
+                value={email}
+                onChangeText={setEmail}
+                autoCapitalize="none"
+                keyboardType="email-address"
+                placeholder="Contact email address"
+                placeholderTextColor={COLORS.textMuted}
+              />
+            )}
+            <TouchableOpacity
+              style={[styles.primaryBtn, { minHeight: minH }]}
+              onPress={handleAddContact}
+            >
+              <Text style={styles.btnText}>Save contact</Text>
+            </TouchableOpacity>
           </View>
-        )}
-      </SectionCard>
+        </SectionCard>
+
+        {/* Manual SMS Safety Update */}
+        <SectionCard
+          accessibilityPrefs={prefs}
+          style={isWide ? { flex: 1, gap: 12 } : { gap: 12 }}
+        >
+          <Text style={[styles.cardTitle, { fontSize: scaledFont(16, prefs) }]}>
+            Manual SMS update
+          </Text>
+          <Text style={styles.subText}>
+            Opens your device SMS composer so you choose what to send. Carrier delivery is handled by your mobile network.
+          </Text>
+
+          {contacts.length > 0 && (
+            <View style={styles.chipWrap}>
+              {contacts.map((ct) => {
+                const on = smsRecipientIds.includes(ct.id);
+                return (
+                  <TouchableOpacity
+                    key={ct.id}
+                    style={[styles.selChip, on && styles.selChipOn]}
+                    onPress={() => toggleId(smsRecipientIds, ct.id, setSmsRecipientIds)}
+                  >
+                    <Text style={[styles.selChipText, on && styles.selChipTextOn]}>
+                      {ct.name}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          )}
+
+          <TouchableOpacity
+            style={styles.consentRow}
+            onPress={() => setSmsIncludeCoords((v) => !v)}
+          >
+            <Ionicons
+              name={smsIncludeCoords ? 'checkbox' : 'square-outline'}
+              size={20}
+              color={COLORS.primary}
+            />
+            <Text style={styles.subText}>Include current coordinates in SMS draft</Text>
+          </TouchableOpacity>
+
+          <TextInput
+            style={styles.input}
+            value={smsNote}
+            onChangeText={setSmsNote}
+            placeholder="Optional note (e.g., Heading to Lag-on Hub)"
+            placeholderTextColor={COLORS.textMuted}
+          />
+
+          <TouchableOpacity
+            style={[
+              styles.secondaryBtn,
+              { minHeight: minH },
+              dataSourceMode === 'demo' && { opacity: 0.55 },
+            ]}
+            onPress={() =>
+              composeSmsLocationUpdate({
+                recipientIds: smsRecipientIds,
+                statusLabel: 'Evacuation update',
+                includeCoordinates: smsIncludeCoords,
+                note: smsNote,
+              })
+            }
+          >
+            <Ionicons name="chatbubble-ellipses-outline" size={18} color={COLORS.textPrimary} />
+            <Text style={styles.secondaryBtnText}>Open SMS composer</Text>
+          </TouchableOpacity>
+
+          {contactLogs.length > 0 && (
+            <View style={styles.logBox}>
+              <Text style={styles.label}>Recent activity</Text>
+              {contactLogs.slice(0, 4).map((log) => (
+                <View key={log.id} style={styles.logRow}>
+                  <Text style={styles.logTitle}>
+                    {log.contactName} · {log.outcome.replace(/_/g, ' ')}
+                  </Text>
+                  <Text style={styles.subText}>{log.summary}</Text>
+                </View>
+              ))}
+            </View>
+          )}
+        </SectionCard>
+      </View>
 
       <SafetyDisclaimerCard accessibilityPrefs={prefs} />
     </ScrollView>
@@ -566,130 +586,159 @@ export default function FamilyLocationSharingScreen() {
 
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: COLORS.bg },
-  content: { padding: SPACING.md, paddingBottom: 36, gap: 12 },
-  contentWide: { maxWidth: 1000, width: '100%', alignSelf: 'center', padding: SPACING.lg },
-  rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' },
+  content: { padding: SPACING.lg, paddingBottom: 36, gap: 14 },
+  contentWide: { maxWidth: 1080, width: '100%', alignSelf: 'center', padding: SPACING.xxl },
+  twoCol: { gap: 14 },
+  twoColWide: { flexDirection: 'row', alignItems: 'flex-start', gap: 16 },
+  rowBetween: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    flexWrap: 'wrap',
+  },
   rowGap: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
-  cardTitle: { fontWeight: '900', color: COLORS.textPrimary },
-  subText: { fontSize: 12, color: COLORS.textSecondary, lineHeight: 17 },
-  label: { fontSize: 12, fontWeight: '800', color: COLORS.textPrimary },
+  cardTitle: { fontWeight: '700', color: COLORS.textPrimary },
+  subText: { fontSize: 13, color: COLORS.textSecondary, lineHeight: 19 },
+  label: { fontSize: 13, fontWeight: '600', color: COLORS.textPrimary },
   warnBox: {
     backgroundColor: COLORS.warningBg,
-    borderColor: COLORS.warningBorder,
-    borderWidth: 1,
-    borderRadius: RADIUS.sm,
-    padding: 10,
+    borderRadius: RADIUS.md,
+    padding: 12,
   },
-  warnText: { fontSize: 12, color: '#92400E', fontWeight: '700' },
+  warnText: { fontSize: 13, color: '#7C2D12', lineHeight: 18 },
   errBox: {
     backgroundColor: COLORS.dangerBg,
-    borderColor: COLORS.dangerBorder,
-    borderWidth: 1,
-    borderRadius: RADIUS.sm,
-    padding: 10,
+    borderRadius: RADIUS.md,
+    padding: 12,
   },
-  errText: { fontSize: 12, color: COLORS.danger, fontWeight: '700' },
+  errText: { fontSize: 13, color: COLORS.danger, fontWeight: '600' },
   infoBox: {
     backgroundColor: COLORS.surfaceMuted,
-    borderWidth: 1,
-    borderColor: COLORS.border,
     borderRadius: RADIUS.md,
-    padding: 12,
-    gap: 8,
-  },
-  activeShareBox: {
-    backgroundColor: COLORS.safeBg,
-    borderColor: COLORS.safeBorder,
-    borderWidth: 1.5,
-    borderRadius: RADIUS.md,
-    padding: 12,
+    padding: 14,
     gap: 10,
   },
-  activeShareText: { fontSize: 12, color: COLORS.textPrimary, lineHeight: 18, fontWeight: '600' },
+  activeShareBox: {
+    backgroundColor: COLORS.primarySoft,
+    borderRadius: RADIUS.md,
+    padding: 14,
+    gap: 12,
+  },
+  activeShareText: { fontSize: 13, color: COLORS.textPrimary, lineHeight: 20 },
   revokeBtn: {
     backgroundColor: COLORS.danger,
-    paddingVertical: 12,
     borderRadius: RADIUS.md,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
+    gap: 8,
+    paddingHorizontal: 16,
   },
-  startShareBtn: {
-    backgroundColor: COLORS.safe,
-    paddingVertical: 13,
+  primaryBtn: {
+    backgroundColor: COLORS.primaryDark,
     borderRadius: RADIUS.md,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
+    gap: 8,
+    paddingHorizontal: 16,
   },
-  smallNavyBtn: {
-    backgroundColor: COLORS.navy900,
-    paddingHorizontal: 14,
-    paddingVertical: 11,
-    borderRadius: RADIUS.md,
-    alignItems: 'center',
-  },
-  smallBtn: { paddingHorizontal: 10, paddingVertical: 7, borderRadius: RADIUS.sm },
-  btnText: { color: '#FFFFFF', fontSize: 12, fontWeight: '800' },
-  outlineBtn: {
+  secondaryBtn: {
+    backgroundColor: COLORS.surfaceMuted,
     borderWidth: 1,
     borderColor: COLORS.borderStrong,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: RADIUS.sm,
+    borderRadius: RADIUS.md,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingHorizontal: 16,
   },
-  outlineBtnText: { fontSize: 12, fontWeight: '700', color: COLORS.navy900 },
-  chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  secondaryBtnText: { color: COLORS.textPrimary, fontSize: 14, fontWeight: '600' },
+  primarySmallBtn: {
+    minHeight: 38,
+    backgroundColor: COLORS.primaryDark,
+    paddingHorizontal: 12,
+    borderRadius: RADIUS.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  dangerSmallBtn: {
+    minHeight: 38,
+    backgroundColor: COLORS.dangerBg,
+    paddingHorizontal: 12,
+    borderRadius: RADIUS.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  dangerSmallText: { color: COLORS.danger, fontSize: 13, fontWeight: '600' },
+  btnText: { color: '#FFFFFF', fontSize: 14, fontWeight: '600' },
+  outlineBtn: {
+    minHeight: 38,
+    borderWidth: 1,
+    borderColor: COLORS.borderStrong,
+    backgroundColor: COLORS.surface,
+    paddingHorizontal: 12,
+    borderRadius: RADIUS.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
+    alignSelf: 'flex-start',
+  },
+  outlineBtnText: { fontSize: 13, fontWeight: '600', color: COLORS.textPrimary },
+  chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   selChip: {
-    paddingHorizontal: 11,
-    paddingVertical: 6,
+    minHeight: 38,
+    paddingHorizontal: 13,
     borderRadius: RADIUS.pill,
     borderWidth: 1,
     borderColor: COLORS.borderStrong,
-    backgroundColor: COLORS.surfaceMuted,
+    backgroundColor: COLORS.surface,
+    justifyContent: 'center',
   },
-  selChipOn: { backgroundColor: COLORS.navy900, borderColor: COLORS.navy900 },
-  selChipText: { fontSize: 12, fontWeight: '700', color: COLORS.textSecondary },
-  consentRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  consentText: { flex: 1, fontSize: 12, color: COLORS.textPrimary, lineHeight: 17 },
+  selChipOn: { backgroundColor: COLORS.primaryDark, borderColor: COLORS.primaryDark },
+  selChipText: { fontSize: 13, fontWeight: '600', color: COLORS.textSecondary },
+  selChipTextOn: { color: '#FFFFFF' },
+  consentRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  consentText: { flex: 1, fontSize: 13, color: COLORS.textPrimary, lineHeight: 19 },
   rowCard: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
     backgroundColor: COLORS.surfaceMuted,
-    padding: 10,
+    padding: 12,
     borderRadius: RADIUS.md,
-    borderWidth: 1,
-    borderColor: COLORS.border,
   },
-  itemTitle: { fontSize: 13, fontWeight: '800', color: COLORS.textPrimary },
+  itemTitle: { fontSize: 14, fontWeight: '600', color: COLORS.textPrimary },
+  trashBtn: {
+    width: 40,
+    height: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   addBox: {
     backgroundColor: COLORS.surfaceMuted,
-    borderWidth: 1,
-    borderColor: COLORS.border,
     borderRadius: RADIUS.md,
-    padding: 12,
-    gap: 8,
+    padding: 14,
+    gap: 10,
   },
   input: {
+    minHeight: 48,
     borderWidth: 1,
     borderColor: COLORS.borderStrong,
     backgroundColor: COLORS.surface,
     borderRadius: RADIUS.sm,
-    paddingHorizontal: 11,
-    paddingVertical: 9,
-    fontSize: 13,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    fontSize: 15,
+    color: COLORS.textPrimary,
   },
   logBox: {
     backgroundColor: COLORS.surfaceMuted,
     borderRadius: RADIUS.md,
-    padding: 10,
-    borderWidth: 1,
-    borderColor: COLORS.border,
+    padding: 12,
     gap: 6,
   },
   logRow: { borderTopWidth: 1, borderTopColor: COLORS.border, paddingTop: 6 },
-  logTitle: { fontSize: 11, fontWeight: '800', color: COLORS.navy900 },
+  logTitle: { fontSize: 12, fontWeight: '700', color: COLORS.textPrimary },
 });

@@ -10,14 +10,14 @@ import {
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { SectionCard } from '../components/CommonUI';
+import { BrandWordmark, SectionCard } from '../components/CommonUI';
 import { useELikas } from '../context/ELikasContext';
 import { COLORS, RADIUS, SPACING } from '../theme/tokens';
 
 /**
- * Screen 3: Login Screen (Civilian Only)
- * Connects to real Firebase Email/Password Auth. Never stores passwords or
- * simulates authentication on error.
+ * Screen 3: Sign In Screen
+ * Connects to real Firebase Email/Password authentication.
+ * Never stores passwords or fakes authentication on error.
  */
 export default function LoginScreen() {
   const router = useRouter();
@@ -31,7 +31,7 @@ export default function LoginScreen() {
   const handleSignIn = async () => {
     setErrorMsg(null);
     if (!email.trim() || !password) {
-      setErrorMsg('Please enter both your email address and password.');
+      setErrorMsg('Enter both your email address and password.');
       return;
     }
     setSubmitting(true);
@@ -43,7 +43,7 @@ export default function LoginScreen() {
       setErrorMsg(
         err instanceof Error
           ? err.message
-          : 'Unable to sign in. Verify your credentials and internet connection.'
+          : 'Could not sign in. Check your details and connection.'
       );
     } finally {
       setSubmitting(false);
@@ -51,37 +51,38 @@ export default function LoginScreen() {
   };
 
   return (
-    <ScrollView style={styles.page} contentContainerStyle={styles.content}>
-      <SectionCard style={{ gap: 14 }}>
-        <View style={styles.headerRow}>
-          <Ionicons name="shield-checkmark" size={28} color={COLORS.navy900} />
-          <View style={{ flex: 1 }}>
-            <Text style={styles.title}>Sign In to e-Likas</Text>
-            <Text style={styles.sub}>
-              Access your personal safety profile, emergency contacts, and evacuation history.
-            </Text>
-          </View>
+    <ScrollView
+      style={styles.page}
+      contentContainerStyle={styles.content}
+      keyboardShouldPersistTaps="handled"
+    >
+      <SectionCard style={styles.card}>
+        <BrandWordmark size="sm" />
+        <View style={styles.headingBlock}>
+          <Text style={styles.title}>Welcome back</Text>
+          <Text style={styles.sub}>
+            Access your safety profile, family sharing, and personal check-in history.
+          </Text>
         </View>
 
         {!firebaseConfigured && (
-          <View style={styles.warnBox}>
-            <Ionicons name="warning" size={18} color={COLORS.warning} />
-            <Text style={styles.warnText}>
-              Firebase Authentication is not configured in .env yet. Sign-in requires real
-              Firebase credentials. You can continue immediately in Guest Mode below.
+          <View style={styles.quietNotice}>
+            <Ionicons name="information-circle-outline" size={18} color={COLORS.textSecondary} />
+            <Text style={styles.noticeText}>
+              Account sign-in is unavailable on this build. Continue as guest to browse routes, shelters, and hotlines.
             </Text>
           </View>
         )}
 
         {errorMsg && (
           <View style={styles.errBox}>
-            <Ionicons name="alert-circle" size={18} color={COLORS.danger} />
+            <Ionicons name="alert-circle-outline" size={18} color={COLORS.danger} />
             <Text style={styles.errText}>{errorMsg}</Text>
           </View>
         )}
 
         <View style={styles.field}>
-          <Text style={styles.label}>Email Address</Text>
+          <Text style={styles.label}>Email address</Text>
           <TextInput
             style={styles.input}
             value={email}
@@ -90,6 +91,7 @@ export default function LoginScreen() {
             keyboardType="email-address"
             autoComplete="email"
             placeholder="you@example.com"
+            placeholderTextColor={COLORS.textMuted}
           />
         </View>
 
@@ -102,6 +104,7 @@ export default function LoginScreen() {
             secureTextEntry
             autoComplete="password"
             placeholder="Enter password"
+            placeholderTextColor={COLORS.textMuted}
           />
         </View>
 
@@ -113,30 +116,30 @@ export default function LoginScreen() {
           {submitting ? (
             <ActivityIndicator color="#FFFFFF" />
           ) : (
-            <Text style={styles.primaryBtnText}>Sign In</Text>
+            <Text style={styles.primaryBtnText}>Sign in</Text>
           )}
         </TouchableOpacity>
 
-        <TouchableOpacity
-          style={styles.linkBtn}
-          onPress={() => router.replace('/register')}
-        >
-          <Text style={styles.linkText}>
-            Need an account? Create Civilian Account
-          </Text>
-        </TouchableOpacity>
+        <View style={styles.divider} />
 
-        <TouchableOpacity
-          style={styles.guestBtn}
-          onPress={async () => {
-            await continueAsGuest(false);
-            router.replace('/(tabs)');
-          }}
-        >
-          <Text style={styles.guestBtnText}>
-            Continue Without Account (Guest Mode)
-          </Text>
-        </TouchableOpacity>
+        <View style={styles.footerActions}>
+          <TouchableOpacity
+            style={styles.secondaryBtn}
+            onPress={() => router.replace('/register')}
+          >
+            <Text style={styles.secondaryBtnText}>Create account</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={styles.ghostBtn}
+            onPress={async () => {
+              await continueAsGuest(false);
+              router.replace('/(tabs)');
+            }}
+          >
+            <Text style={styles.ghostBtnText}>Continue as guest</Text>
+          </TouchableOpacity>
+        </View>
       </SectionCard>
     </ScrollView>
   );
@@ -144,58 +147,78 @@ export default function LoginScreen() {
 
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: COLORS.bg },
-  content: { padding: SPACING.lg, maxWidth: 520, width: '100%', alignSelf: 'center' },
-  headerRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  title: { fontSize: 20, fontWeight: '900', color: COLORS.textPrimary },
-  sub: { fontSize: 13, color: COLORS.textSecondary, marginTop: 2 },
-  warnBox: {
-    flexDirection: 'row',
-    gap: 8,
-    backgroundColor: COLORS.warningBg,
-    borderColor: COLORS.warningBorder,
-    borderWidth: 1,
-    borderRadius: RADIUS.md,
-    padding: 10,
+  content: {
+    padding: SPACING.xl,
+    paddingVertical: 28,
+    maxWidth: 480,
+    width: '100%',
+    alignSelf: 'center',
   },
-  warnText: { flex: 1, fontSize: 12, color: '#92400E', lineHeight: 17 },
+  card: { gap: 16, borderRadius: RADIUS.xl, padding: 24 },
+  headingBlock: { gap: 4 },
+  title: {
+    fontSize: 26,
+    fontWeight: '800',
+    color: COLORS.textPrimary,
+    letterSpacing: -0.5,
+  },
+  sub: { fontSize: 14, color: COLORS.textSecondary, lineHeight: 20 },
+  quietNotice: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+    backgroundColor: COLORS.surfaceMuted,
+    borderRadius: RADIUS.md,
+    padding: 12,
+  },
+  noticeText: { flex: 1, fontSize: 13, color: COLORS.textSecondary, lineHeight: 18 },
   errBox: {
     flexDirection: 'row',
-    gap: 8,
+    alignItems: 'flex-start',
+    gap: 10,
     backgroundColor: COLORS.dangerBg,
-    borderColor: COLORS.dangerBorder,
-    borderWidth: 1,
     borderRadius: RADIUS.md,
-    padding: 10,
+    padding: 12,
   },
-  errText: { flex: 1, fontSize: 12, color: COLORS.danger, fontWeight: '700' },
-  field: { gap: 5 },
-  label: { fontSize: 13, fontWeight: '700', color: COLORS.textPrimary },
+  errText: { flex: 1, fontSize: 13, color: COLORS.danger, fontWeight: '600', lineHeight: 18 },
+  field: { gap: 6 },
+  label: { fontSize: 13, fontWeight: '600', color: COLORS.textPrimary },
   input: {
+    minHeight: 48,
     borderWidth: 1,
     borderColor: COLORS.borderStrong,
     backgroundColor: COLORS.surfaceMuted,
     borderRadius: RADIUS.sm,
-    paddingHorizontal: 12,
-    paddingVertical: 11,
-    fontSize: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    fontSize: 15,
     color: COLORS.textPrimary,
   },
   primaryBtn: {
-    backgroundColor: COLORS.navy900,
-    paddingVertical: 14,
+    backgroundColor: COLORS.primaryDark,
+    minHeight: 52,
     borderRadius: RADIUS.md,
     alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 4,
   },
-  primaryBtnText: { color: '#FFFFFF', fontSize: 15, fontWeight: '800' },
-  linkBtn: { alignItems: 'center', paddingVertical: 6 },
-  linkText: { color: COLORS.info, fontWeight: '700', fontSize: 13 },
-  guestBtn: {
-    backgroundColor: COLORS.safeBg,
-    borderColor: COLORS.safeBorder,
+  primaryBtnText: { color: '#FFFFFF', fontSize: 15, fontWeight: '700' },
+  divider: { height: 1, backgroundColor: COLORS.border },
+  footerActions: { gap: 10 },
+  secondaryBtn: {
+    minHeight: 48,
+    borderRadius: RADIUS.md,
     borderWidth: 1,
-    paddingVertical: 12,
+    borderColor: COLORS.borderStrong,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  secondaryBtnText: { color: COLORS.textPrimary, fontSize: 15, fontWeight: '600' },
+  ghostBtn: {
+    minHeight: 48,
     borderRadius: RADIUS.md,
     alignItems: 'center',
+    justifyContent: 'center',
   },
-  guestBtnText: { color: COLORS.safe, fontWeight: '800', fontSize: 13 },
+  ghostBtnText: { color: COLORS.primary, fontSize: 14, fontWeight: '600' },
 });

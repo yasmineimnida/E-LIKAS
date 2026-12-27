@@ -10,7 +10,7 @@ import {
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { SectionCard } from '../components/CommonUI';
+import { BrandWordmark, SectionCard } from '../components/CommonUI';
 import { useELikas } from '../context/ELikasContext';
 import { CAMARINES_NORTE_MUNICIPALITIES } from '../data/camarinesNorteReference';
 import { ACCESSIBILITY_NEED_LABELS, COLORS, RADIUS, SPACING } from '../theme/tokens';
@@ -28,8 +28,8 @@ const NEEDS: AccessibilityNeed[] = [
 ];
 
 /**
- * Screen 4: Civilian Registration Screen
- * Single civilian account type only (no role picker).
+ * Screen 4: Create Account Screen
+ * Single civilian account type only (no role selector).
  */
 export default function RegisterScreen() {
   const router = useRouter();
@@ -59,7 +59,7 @@ export default function RegisterScreen() {
     setErrorMsg(null);
     if (!fullName.trim() || !email.trim() || password.length < 6) {
       setErrorMsg(
-        'Enter your full name, valid email address, and a password of at least 6 characters.'
+        'Enter your full name, a valid email address, and a password of at least 6 characters.'
       );
       return;
     }
@@ -82,7 +82,7 @@ export default function RegisterScreen() {
       setErrorMsg(
         err instanceof Error
           ? err.message
-          : 'Account registration failed. Check Firebase configuration and try again.'
+          : 'Could not create your account. Check your connection and try again.'
       );
     } finally {
       setSubmitting(false);
@@ -90,128 +90,156 @@ export default function RegisterScreen() {
   };
 
   return (
-    <ScrollView style={styles.page} contentContainerStyle={styles.content}>
-      <SectionCard style={{ gap: 12 }}>
-        <Text style={styles.title}>Civilian Account Registration</Text>
-        <Text style={styles.sub}>
-          Your profile stays strictly private to your account and helps recommend accessible evacuation destinations.
-        </Text>
+    <ScrollView
+      style={styles.page}
+      contentContainerStyle={styles.content}
+      keyboardShouldPersistTaps="handled"
+    >
+      <SectionCard style={styles.card}>
+        <BrandWordmark size="sm" />
+        <View style={styles.headingBlock}>
+          <Text style={styles.title}>Create your account</Text>
+          <Text style={styles.sub}>
+            Your profile stays private and helps match accessible shelters and family sharing.
+          </Text>
+        </View>
 
         {!firebaseConfigured && (
-          <View style={styles.warnBox}>
-            <Ionicons name="warning" size={18} color={COLORS.warning} />
-            <Text style={styles.warnText}>
-              Firebase Authentication is not configured in .env. Account creation requires live Firebase credentials; you can continue in Guest Mode below.
+          <View style={styles.quietNotice}>
+            <Ionicons name="information-circle-outline" size={18} color={COLORS.textSecondary} />
+            <Text style={styles.noticeText}>
+              Account creation is unavailable on this build. Continue as guest to use evacuation routes and hotlines now.
             </Text>
           </View>
         )}
 
         {errorMsg && (
           <View style={styles.errBox}>
-            <Ionicons name="alert-circle" size={18} color={COLORS.danger} />
+            <Ionicons name="alert-circle-outline" size={18} color={COLORS.danger} />
             <Text style={styles.errText}>{errorMsg}</Text>
           </View>
         )}
 
-        <Text style={styles.label}>Full Name *</Text>
-        <TextInput
-          style={styles.input}
-          value={fullName}
-          onChangeText={setFullName}
-          placeholder="Full Name"
-        />
-
-        <Text style={styles.label}>Contact Number</Text>
-        <TextInput
-          style={styles.input}
-          value={phone}
-          onChangeText={setPhone}
-          keyboardType="phone-pad"
-          placeholder="09XX-XXX-XXXX"
-        />
-
-        <Text style={styles.label}>Email Address *</Text>
-        <TextInput
-          style={styles.input}
-          value={email}
-          onChangeText={setEmail}
-          autoCapitalize="none"
-          keyboardType="email-address"
-          placeholder="you@example.com"
-        />
-
-        <Text style={styles.label}>Password (min. 6 characters) *</Text>
-        <TextInput
-          style={styles.input}
-          value={password}
-          onChangeText={setPassword}
-          secureTextEntry
-          placeholder="Create a secure password"
-        />
-
-        <Text style={styles.label}>Municipality (Camarines Norte)</Text>
-        <View style={styles.chipWrap}>
-          {Object.keys(CAMARINES_NORTE_MUNICIPALITIES).map((m) => (
-            <TouchableOpacity
-              key={m}
-              style={[styles.chip, m === municipality && styles.chipActive]}
-              onPress={() => {
-                setMunicipality(m);
-                setBarangay(CAMARINES_NORTE_MUNICIPALITIES[m][0]);
-              }}
-            >
-              <Text style={[styles.chipText, m === municipality && { color: '#FFFFFF' }]}>
-                {m}
-              </Text>
-            </TouchableOpacity>
-          ))}
+        <View style={styles.field}>
+          <Text style={styles.label}>Full name</Text>
+          <TextInput
+            style={styles.input}
+            value={fullName}
+            onChangeText={setFullName}
+            placeholder="Your full name"
+            placeholderTextColor={COLORS.textMuted}
+          />
         </View>
 
-        <Text style={styles.label}>Barangay</Text>
-        <View style={styles.chipWrap}>
-          {barangays.map((b) => (
-            <TouchableOpacity
-              key={b}
-              style={[styles.chip, b === barangay && styles.chipActive]}
-              onPress={() => setBarangay(b)}
-            >
-              <Text style={[styles.chipText, b === barangay && { color: '#FFFFFF' }]}>
-                {b}
-              </Text>
-            </TouchableOpacity>
-          ))}
+        <View style={styles.field}>
+          <Text style={styles.label}>Contact number (optional)</Text>
+          <TextInput
+            style={styles.input}
+            value={phone}
+            onChangeText={setPhone}
+            keyboardType="phone-pad"
+            placeholder="09XX XXX XXXX"
+            placeholderTextColor={COLORS.textMuted}
+          />
         </View>
 
-        <Text style={styles.label}>Home Address</Text>
-        <TextInput
-          style={styles.input}
-          value={homeAddress}
-          onChangeText={setHomeAddress}
-          placeholder="Street / Purok / Landmark"
-        />
+        <View style={styles.field}>
+          <Text style={styles.label}>Email address</Text>
+          <TextInput
+            style={styles.input}
+            value={email}
+            onChangeText={setEmail}
+            autoCapitalize="none"
+            keyboardType="email-address"
+            placeholder="you@example.com"
+            placeholderTextColor={COLORS.textMuted}
+          />
+        </View>
 
-        <Text style={styles.label}>Optional Accessibility &amp; Assistance Needs</Text>
-        <View style={styles.chipWrap}>
-          {NEEDS.map((n) => {
-            const on = needs.includes(n);
-            return (
-              <TouchableOpacity
-                key={n}
-                style={[styles.needChip, on && styles.needChipActive]}
-                onPress={() => toggleNeed(n)}
-              >
-                <Text
-                  style={[
-                    styles.needText,
-                    on && { color: COLORS.violet, fontWeight: '800' },
-                  ]}
+        <View style={styles.field}>
+          <Text style={styles.label}>Password (6+ characters)</Text>
+          <TextInput
+            style={styles.input}
+            value={password}
+            onChangeText={setPassword}
+            secureTextEntry
+            placeholder="Create a password"
+            placeholderTextColor={COLORS.textMuted}
+          />
+        </View>
+
+        <View style={styles.field}>
+          <Text style={styles.label}>Municipality</Text>
+          <View style={styles.chipWrap}>
+            {Object.keys(CAMARINES_NORTE_MUNICIPALITIES).map((m) => {
+              const active = m === municipality;
+              return (
+                <TouchableOpacity
+                  key={m}
+                  style={[styles.chip, active && styles.chipActive]}
+                  onPress={() => {
+                    setMunicipality(m);
+                    setBarangay(CAMARINES_NORTE_MUNICIPALITIES[m][0]);
+                  }}
                 >
-                  {on ? '✓ ' : ''}
-                  {ACCESSIBILITY_NEED_LABELS[n]}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
+                  <Text style={[styles.chipText, active && styles.chipTextActive]}>
+                    {m}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+        </View>
+
+        <View style={styles.field}>
+          <Text style={styles.label}>Barangay</Text>
+          <View style={styles.chipWrap}>
+            {barangays.map((b) => {
+              const active = b === barangay;
+              return (
+                <TouchableOpacity
+                  key={b}
+                  style={[styles.chip, active && styles.chipActive]}
+                  onPress={() => setBarangay(b)}
+                >
+                  <Text style={[styles.chipText, active && styles.chipTextActive]}>
+                    {b}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+        </View>
+
+        <View style={styles.field}>
+          <Text style={styles.label}>Home address (optional)</Text>
+          <TextInput
+            style={styles.input}
+            value={homeAddress}
+            onChangeText={setHomeAddress}
+            placeholder="Street, purok, or landmark"
+            placeholderTextColor={COLORS.textMuted}
+          />
+        </View>
+
+        <View style={styles.field}>
+          <Text style={styles.label}>Accessibility needs (optional)</Text>
+          <View style={styles.chipWrap}>
+            {NEEDS.map((n) => {
+              const on = needs.includes(n);
+              return (
+                <TouchableOpacity
+                  key={n}
+                  style={[styles.needChip, on && styles.needChipActive]}
+                  onPress={() => toggleNeed(n)}
+                >
+                  <Text style={[styles.needText, on && styles.needTextActive]}>
+                    {ACCESSIBILITY_NEED_LABELS[n]}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
         </View>
 
         {needs.includes('other') && (
@@ -220,6 +248,7 @@ export default function RegisterScreen() {
             value={otherNote}
             onChangeText={setOtherNote}
             placeholder="Describe other accessibility requirement"
+            placeholderTextColor={COLORS.textMuted}
           />
         )}
 
@@ -231,19 +260,28 @@ export default function RegisterScreen() {
           {submitting ? (
             <ActivityIndicator color="#FFFFFF" />
           ) : (
-            <Text style={styles.primaryBtnText}>Create Account</Text>
+            <Text style={styles.primaryBtnText}>Create account</Text>
           )}
         </TouchableOpacity>
 
-        <TouchableOpacity
-          style={styles.guestBtn}
-          onPress={async () => {
-            await continueAsGuest(false);
-            router.replace('/(tabs)');
-          }}
-        >
-          <Text style={styles.guestText}>Or Continue as Guest</Text>
-        </TouchableOpacity>
+        <View style={styles.footerRow}>
+          <TouchableOpacity
+            style={styles.ghostBtn}
+            onPress={() => router.replace('/login')}
+          >
+            <Text style={styles.ghostText}>Sign in instead</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={styles.ghostBtn}
+            onPress={async () => {
+              await continueAsGuest(false);
+              router.replace('/(tabs)');
+            }}
+          >
+            <Text style={styles.ghostText}>Continue as guest</Text>
+          </TouchableOpacity>
+        </View>
       </SectionCard>
     </ScrollView>
   );
@@ -251,69 +289,99 @@ export default function RegisterScreen() {
 
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: COLORS.bg },
-  content: { padding: SPACING.lg, paddingBottom: 48, maxWidth: 680, width: '100%', alignSelf: 'center' },
-  title: { fontSize: 20, fontWeight: '900', color: COLORS.textPrimary },
-  sub: { fontSize: 13, color: COLORS.textSecondary, lineHeight: 18 },
-  warnBox: {
-    flexDirection: 'row',
-    gap: 8,
-    backgroundColor: COLORS.warningBg,
-    borderColor: COLORS.warningBorder,
-    borderWidth: 1,
-    borderRadius: RADIUS.md,
-    padding: 10,
+  content: {
+    padding: SPACING.xl,
+    paddingBottom: 48,
+    maxWidth: 560,
+    width: '100%',
+    alignSelf: 'center',
   },
-  warnText: { flex: 1, fontSize: 12, color: '#92400E', lineHeight: 17 },
+  card: { gap: 14, borderRadius: RADIUS.xl, padding: 24 },
+  headingBlock: { gap: 4 },
+  title: {
+    fontSize: 26,
+    fontWeight: '800',
+    color: COLORS.textPrimary,
+    letterSpacing: -0.5,
+  },
+  sub: { fontSize: 14, color: COLORS.textSecondary, lineHeight: 20 },
+  quietNotice: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+    backgroundColor: COLORS.surfaceMuted,
+    borderRadius: RADIUS.md,
+    padding: 12,
+  },
+  noticeText: { flex: 1, fontSize: 13, color: COLORS.textSecondary, lineHeight: 18 },
   errBox: {
     flexDirection: 'row',
-    gap: 8,
+    alignItems: 'flex-start',
+    gap: 10,
     backgroundColor: COLORS.dangerBg,
-    borderColor: COLORS.dangerBorder,
-    borderWidth: 1,
     borderRadius: RADIUS.md,
-    padding: 10,
+    padding: 12,
   },
-  errText: { flex: 1, fontSize: 12, color: COLORS.danger, fontWeight: '700' },
-  label: { fontSize: 12, fontWeight: '700', color: COLORS.textPrimary, marginTop: 4 },
+  errText: { flex: 1, fontSize: 13, color: COLORS.danger, fontWeight: '600', lineHeight: 18 },
+  field: { gap: 6 },
+  label: { fontSize: 13, fontWeight: '600', color: COLORS.textPrimary },
   input: {
+    minHeight: 48,
     borderWidth: 1,
     borderColor: COLORS.borderStrong,
     backgroundColor: COLORS.surfaceMuted,
     borderRadius: RADIUS.sm,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    fontSize: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    fontSize: 15,
     color: COLORS.textPrimary,
   },
-  chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
+  chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   chip: {
-    paddingHorizontal: 11,
-    paddingVertical: 6,
+    minHeight: 38,
+    paddingHorizontal: 13,
+    paddingVertical: 8,
     borderRadius: RADIUS.pill,
     borderWidth: 1,
     borderColor: COLORS.borderStrong,
-    backgroundColor: COLORS.surfaceMuted,
+    backgroundColor: COLORS.surface,
+    justifyContent: 'center',
   },
-  chipActive: { backgroundColor: COLORS.navy900, borderColor: COLORS.navy900 },
-  chipText: { fontSize: 12, fontWeight: '700', color: COLORS.textSecondary },
+  chipActive: { backgroundColor: COLORS.primaryDark, borderColor: COLORS.primaryDark },
+  chipText: { fontSize: 13, fontWeight: '600', color: COLORS.textSecondary },
+  chipTextActive: { color: '#FFFFFF' },
   needChip: {
-    paddingHorizontal: 10,
-    paddingVertical: 7,
+    minHeight: 38,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
     borderRadius: RADIUS.sm,
     borderWidth: 1,
     borderColor: COLORS.border,
     backgroundColor: COLORS.surfaceMuted,
+    justifyContent: 'center',
   },
-  needChipActive: { backgroundColor: COLORS.violetBg, borderColor: COLORS.violet },
-  needText: { fontSize: 12, color: COLORS.textPrimary },
+  needChipActive: { backgroundColor: COLORS.primarySoft, borderColor: COLORS.primary },
+  needText: { fontSize: 13, color: COLORS.textPrimary },
+  needTextActive: { color: COLORS.primaryDark, fontWeight: '600' },
   primaryBtn: {
-    marginTop: 8,
-    backgroundColor: COLORS.safe,
-    paddingVertical: 14,
+    marginTop: 6,
+    backgroundColor: COLORS.primaryDark,
+    minHeight: 52,
     borderRadius: RADIUS.md,
     alignItems: 'center',
+    justifyContent: 'center',
   },
-  primaryBtnText: { color: '#FFFFFF', fontSize: 15, fontWeight: '800' },
-  guestBtn: { alignItems: 'center', paddingVertical: 10 },
-  guestText: { color: COLORS.info, fontWeight: '700', fontSize: 13 },
+  primaryBtnText: { color: '#FFFFFF', fontSize: 15, fontWeight: '700' },
+  footerRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    gap: 10,
+    marginTop: 2,
+  },
+  ghostBtn: {
+    minHeight: 44,
+    paddingHorizontal: 8,
+    justifyContent: 'center',
+  },
+  ghostText: { color: COLORS.primary, fontWeight: '600', fontSize: 14 },
 });

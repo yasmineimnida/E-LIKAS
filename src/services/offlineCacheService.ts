@@ -1,6 +1,7 @@
 import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
+import { sanitizePublicDisasterCacheForLive } from './snapshotValidation';
 import type {
   CalculatedRoute,
   CivilianAlert,
@@ -222,7 +223,8 @@ export async function loadPublicDisasterCache(
     if (parsed.version !== STORAGE_VERSION || parsed.scopeId !== scopeId) {
       return null;
     }
-    return parsed;
+    const { sanitized } = sanitizePublicDisasterCacheForLive(parsed);
+    return sanitized;
   } catch {
     return null;
   }

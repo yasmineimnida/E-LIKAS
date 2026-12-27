@@ -11,51 +11,63 @@ import type {
 } from '../types/models';
 
 export const COLORS = {
-  navy950: '#071426',
-  navy900: '#0B1F3A',
-  navy800: '#12315B',
-  navy700: '#1D467C',
-  navy100: '#E2EBF6',
+  // Deep ink & navy typography
+  navy950: '#0A1322',
+  navy900: '#0F1B2D',
+  navy800: '#1D2E46',
+  navy700: '#2E4360',
+  navy100: '#EAF0F6',
 
-  bg: '#F2F6FA',
+  // Rich coastal teal primary
+  primary: '#0F766E',
+  primaryDark: '#115E59',
+  primaryLight: '#0D9488',
+  primarySoft: '#EDF8F6',
+  primaryBorder: '#BFE4DF',
+
+  // Pale cool neutral canvas & restrained white surfaces
+  bg: '#F4F7FA',
   surface: '#FFFFFF',
-  surfaceMuted: '#F8FAFC',
-  border: '#DCE4EE',
-  borderStrong: '#B8C7D9',
-  textPrimary: '#0F172A',
-  textSecondary: '#475569',
-  textMuted: '#64748B',
+  surfaceMuted: '#F6F9FC',
+  border: '#E4ECF2',
+  borderStrong: '#CFD9E3',
+
+  textPrimary: '#0F1B2D',
+  textSecondary: '#4A5A70',
+  textMuted: '#586B80',
   white: '#FFFFFF',
 
-  safe: '#059669',
-  safeBright: '#10B981',
-  safeBg: '#ECFDF5',
-  safeBorder: '#A7F3D0',
+  // Semantic accents (calm, accessible contrast)
+  safe: '#0F766E',
+  safeBright: '#14B8A6',
+  safeBg: '#EDF8F6',
+  safeBorder: '#BFE4DF',
 
-  warning: '#D97706',
-  warningBright: '#F59E0B',
-  warningBg: '#FFFBEB',
-  warningBorder: '#FDE68A',
+  warning: '#B45309',
+  warningBright: '#D97706',
+  warningBg: '#FEF7EC',
+  warningBorder: '#F7DFBA',
 
-  danger: '#DC2626',
-  dangerBright: '#EF4444',
+  danger: '#C81E1E',
+  dangerBright: '#DC2626',
   dangerBg: '#FEF2F2',
-  dangerBorder: '#FECACA',
+  dangerBorder: '#FAD1D1',
 
-  info: '#0284C7',
-  infoBright: '#0EA5E9',
-  infoBg: '#F0F9FF',
-  infoBorder: '#BAE6FD',
+  info: '#0369A1',
+  infoBright: '#0284C7',
+  infoBg: '#F0F7FC',
+  infoBorder: '#C7E2F5',
 
-  violet: '#7C3AED',
-  violetBg: '#F5F3FF',
+  violet: '#5B4BDB',
+  violetBg: '#F3F1FE',
   violetBorder: '#DDD6FE',
 
-  demoBg: '#312E81',
-  demoAccent: '#C4B5FD',
+  demoBg: '#0F2E36',
+  demoText: '#E6FAF7',
+  demoAccent: '#5EEAD4',
 
-  offlineBg: '#27272A',
-  offlineAccent: '#FBBF24',
+  offlineBg: '#1E293B',
+  offlineAccent: '#FCD34D',
 } as const;
 
 export const SPACING = {
@@ -68,15 +80,15 @@ export const SPACING = {
 } as const;
 
 export const RADIUS = {
-  sm: 8,
-  md: 12,
-  lg: 16,
-  xl: 20,
+  sm: 12,
+  md: 16,
+  lg: 20,
+  xl: 24,
   pill: 999,
 } as const;
 
 export const OFFICIAL_SAFETY_DISCLAIMER =
-  'Safety Disclaimer: e-Likas supplements — and does not replace — official PAGASA, PHIVOLCS, NDRRMC, and local government emergency advisories and evacuation instructions.';
+  'e-Likas supplements official PAGASA, PHIVOLCS, NDRRMC, and local evacuation advisories.';
 
 export function scaledFont(
   base: number,
@@ -87,10 +99,12 @@ export function scaledFont(
 }
 
 export function touchMinHeight(prefs?: AccessibilityPreferences): number {
-  return prefs?.largeTouchTargets ? 56 : 44;
+  return prefs?.largeTouchTargets ? 56 : 48;
 }
 
-export function formatCapacityDisplay(center: Pick<EvacuationCenter, 'capacity' | 'currentOccupancy' | 'operationalStatus'>): string {
+export function formatCapacityDisplay(
+  center: Pick<EvacuationCenter, 'capacity' | 'currentOccupancy' | 'operationalStatus'>
+): string {
   if (center.capacity === null || center.currentOccupancy === null) {
     return 'Capacity information unavailable';
   }
@@ -108,49 +122,49 @@ export const DISASTER_META: Record<
   flood: {
     label: 'Flood',
     color: '#0369A1',
-    bg: '#E0F2FE',
-    guidance: 'Prioritizing higher elevation inland shelters and avoiding low river crossings.',
+    bg: '#E8F4FC',
+    guidance: 'Prioritizing higher inland shelters and avoiding low river crossings.',
   },
   typhoon: {
     label: 'Typhoon',
     color: '#1D4ED8',
-    bg: '#DBEAFE',
+    bg: '#EBF2FE',
     guidance: 'Prioritizing reinforced indoor shelters inland from coastal surge belts.',
   },
   storm_surge: {
-    label: 'Storm Surge',
-    color: '#0E7490',
-    bg: '#CFFAFE',
+    label: 'Storm surge',
+    color: '#0F766E',
+    bg: '#E6F7F5',
     guidance: 'Moving inland and uphill away from coastal shorelines.',
   },
   earthquake: {
     label: 'Earthquake',
     color: '#B45309',
-    bg: '#FEF3C7',
+    bg: '#FEF5E7',
     guidance: 'Prioritizing open assembly areas away from bridges and dense masonry corridors.',
   },
   fire: {
     label: 'Fire',
-    color: '#DC2626',
-    bg: '#FEE2E2',
-    guidance: 'Routing around flagged fire-risk blocks toward clear open/verified centers.',
+    color: '#C81E1E',
+    bg: '#FEECEC',
+    guidance: 'Routing around flagged fire-risk blocks toward clear verified centers.',
   },
   heat: {
-    label: 'Extreme Heat',
-    color: '#EA580C',
-    bg: '#FFEDD5',
-    guidance: 'Prioritizing shaded/cooled centers with clean water and backup power.',
+    label: 'Extreme heat',
+    color: '#C2410C',
+    bg: '#FFF2E8',
+    guidance: 'Prioritizing shaded centers with clean water and backup power.',
   },
   volcanic: {
-    label: 'Volcanic / Ash',
-    color: '#6D28D9',
-    bg: '#EDE9FE',
+    label: 'Volcanic ash',
+    color: '#5B4BDB',
+    bg: '#F3F1FE',
     guidance: 'Routing away from volcanic hazard zones toward enclosed shelters.',
   },
   landslide: {
     label: 'Landslide',
-    color: '#78350F',
-    bg: '#FEF3C7',
+    color: '#854D0E',
+    bg: '#FEF6E4',
     guidance: 'Avoiding steep slopes toward stable municipal evacuation centers.',
   },
 };
@@ -163,19 +177,19 @@ export const SEVERITY_META: Record<
   advisory: { label: 'Advisory', color: COLORS.info, bg: COLORS.infoBg, border: COLORS.infoBorder },
   moderate: { label: 'Moderate', color: COLORS.warning, bg: COLORS.warningBg, border: COLORS.warningBorder },
   warning: { label: 'Warning', color: COLORS.warning, bg: COLORS.warningBg, border: COLORS.warningBorder },
-  high: { label: 'High Risk', color: '#EA580C', bg: '#FFF7ED', border: '#FED7AA' },
-  critical: { label: 'CRITICAL', color: COLORS.danger, bg: COLORS.dangerBg, border: COLORS.dangerBorder },
+  high: { label: 'High risk', color: '#C2410C', bg: '#FFF4ED', border: '#FBD4B8' },
+  critical: { label: 'Critical', color: COLORS.danger, bg: COLORS.dangerBg, border: COLORS.dangerBorder },
 };
 
 export const SHELTER_STATUS_META: Record<
   ShelterOperationalStatus,
   { label: string; color: string; bg: string }
 > = {
-  open: { label: 'OPEN', color: COLORS.safe, bg: COLORS.safeBg },
-  full: { label: 'FULL', color: COLORS.warning, bg: COLORS.warningBg },
-  closed: { label: 'CLOSED', color: COLORS.danger, bg: COLORS.dangerBg },
-  damaged: { label: 'DAMAGED', color: '#991B1B', bg: '#FEE2E2' },
-  unconfirmed: { label: 'STATUS UNCONFIRMED', color: COLORS.textSecondary, bg: COLORS.surfaceMuted },
+  open: { label: 'Open', color: COLORS.safe, bg: COLORS.safeBg },
+  full: { label: 'Full', color: COLORS.warning, bg: COLORS.warningBg },
+  closed: { label: 'Closed', color: COLORS.danger, bg: COLORS.dangerBg },
+  damaged: { label: 'Damaged', color: '#991B1B', bg: '#FEE2E2' },
+  unconfirmed: { label: 'Status unconfirmed', color: COLORS.textSecondary, bg: COLORS.surfaceMuted },
 };
 
 export const ROAD_STATUS_META: Record<
@@ -184,29 +198,29 @@ export const ROAD_STATUS_META: Record<
 > = {
   passable: { label: 'Passable', color: COLORS.safe, bg: COLORS.safeBg, passable: true },
   congested: { label: 'Congested', color: COLORS.warning, bg: COLORS.warningBg, passable: true },
-  unconfirmed: { label: 'Condition Unconfirmed', color: COLORS.textSecondary, bg: COLORS.surfaceMuted, passable: true },
-  flooded: { label: 'Flooded (Verified Blocked)', color: COLORS.danger, bg: COLORS.dangerBg, passable: false },
-  collapsed: { label: 'Collapsed (Verified Blocked)', color: '#991B1B', bg: '#FEE2E2', passable: false },
-  debris_blocked: { label: 'Debris Blocked (Verified)', color: '#B91C1C', bg: '#FEF2F2', passable: false },
+  unconfirmed: { label: 'Condition unconfirmed', color: COLORS.textSecondary, bg: COLORS.surfaceMuted, passable: true },
+  flooded: { label: 'Flooded', color: COLORS.danger, bg: COLORS.dangerBg, passable: false },
+  collapsed: { label: 'Collapsed', color: '#991B1B', bg: '#FEE2E2', passable: false },
+  debris_blocked: { label: 'Debris blocked', color: '#B91C1C', bg: '#FEF2F2', passable: false },
 };
 
 export const SAFETY_STATUS_META: Record<
   SafetyStatus,
   { label: string; color: string; bg: string }
 > = {
-  safe: { label: 'MARKED SAFE', color: COLORS.safe, bg: COLORS.safeBg },
-  evacuating: { label: 'EVACUATING', color: '#EA580C', bg: '#FFF7ED' },
-  sheltering: { label: 'SHELTERING IN PLACE', color: COLORS.info, bg: COLORS.infoBg },
-  need_help: { label: 'NEEDS ASSISTANCE', color: COLORS.danger, bg: COLORS.dangerBg },
+  safe: { label: 'Safe', color: COLORS.safe, bg: COLORS.safeBg },
+  evacuating: { label: 'Evacuating', color: '#C2410C', bg: '#FFF4ED' },
+  sheltering: { label: 'Sheltering in place', color: COLORS.info, bg: COLORS.infoBg },
+  need_help: { label: 'Needs assistance', color: COLORS.danger, bg: COLORS.dangerBg },
 };
 
 export const ACCESSIBILITY_NEED_LABELS: Record<AccessibilityNeed, string> = {
-  pwd_mobility: 'Person with Disability (Mobility / Wheelchair)',
-  pwd_visual: 'Person with Disability (Visual)',
-  pwd_hearing: 'Person with Disability (Hearing)',
-  elderly: 'Elderly / Senior Citizen (60+)',
-  pregnant: 'Pregnant Individual',
-  chronic_illness: 'Chronic Illness / Medical Condition',
-  mobility_assistance: 'Requires Mobility Assistance',
-  other: 'Other Accessibility Requirement',
+  pwd_mobility: 'Mobility or wheelchair access',
+  pwd_visual: 'Visual assistance',
+  pwd_hearing: 'Hearing assistance',
+  elderly: 'Senior citizen (60+)',
+  pregnant: 'Pregnant individual',
+  chronic_illness: 'Chronic illness or medical need',
+  mobility_assistance: 'Evacuation mobility assistance',
+  other: 'Other accessibility need',
 };

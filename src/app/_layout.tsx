@@ -2,7 +2,7 @@ import React from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Stack, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import {
   DataModeStatusStrip,
   ToastNotificationBar,
@@ -20,21 +20,47 @@ function RootNavigatorShell() {
     offlineWriteQueue,
     activeToast,
     dismissToast,
+    exitDemoMode,
     profile,
   } = useELikas();
 
+  const hasStatusStrip =
+    dataSourceMode === 'demo' || !deviceOnline || manualOfflineMode;
+
+  const handleExitDemoToHome = () => {
+    exitDemoMode();
+    try {
+      if (router.canDismiss()) {
+        router.dismissAll();
+      }
+    } catch {
+      // Safe no-op when already at stack root
+    }
+    router.replace('/(tabs)');
+  };
+
   return (
     <View style={styles.container}>
-      <StatusBar style="light" />
-      <DataModeStatusStrip
-        dataSourceMode={dataSourceMode}
-        deviceOnline={deviceOnline}
-        manualOfflineMode={manualOfflineMode}
-        lastFetchedAt={lastLiveDataFetchedAt}
-        pendingWritesCount={offlineWriteQueue.length}
-        onPressOffline={() => router.push('/offline')}
-        onPressSettings={() => router.push('/settings')}
-      />
+      <StatusBar style="dark" />
+      {hasStatusStrip && (
+        <SafeAreaView
+          edges={['top']}
+          style={{
+            backgroundColor:
+              dataSourceMode === 'demo' ? COLORS.demoBg : COLORS.offlineBg,
+          }}
+        >
+          <DataModeStatusStrip
+            dataSourceMode={dataSourceMode}
+            deviceOnline={deviceOnline}
+            manualOfflineMode={manualOfflineMode}
+            lastFetchedAt={lastLiveDataFetchedAt}
+            pendingWritesCount={offlineWriteQueue.length}
+            onPressOffline={() => router.push('/offline')}
+            onExitDemo={handleExitDemoToHome}
+          />
+        </SafeAreaView>
+      )}
       <ToastNotificationBar
         toast={activeToast}
         onDismiss={dismissToast}
@@ -42,35 +68,39 @@ function RootNavigatorShell() {
       />
       <Stack
         screenOptions={{
-          headerStyle: { backgroundColor: COLORS.navy900 },
-          headerTintColor: '#FFFFFF',
-          headerTitleStyle: { fontWeight: '800' },
+          headerStyle: { backgroundColor: COLORS.surface },
+          headerTintColor: COLORS.primary,
+          headerTitleStyle: {
+            color: COLORS.textPrimary,
+            fontWeight: '700',
+            fontSize: 17,
+          },
+          headerShadowVisible: false,
           contentStyle: { backgroundColor: COLORS.bg },
         }}
       >
         <Stack.Screen name="index" options={{ headerShown: false }} />
         <Stack.Screen name="onboarding" options={{ headerShown: false }} />
-        <Stack.Screen name="login" options={{ title: 'Civilian Sign In' }} />
-        <Stack.Screen name="register" options={{ title: 'Create Civilian Account' }} />
+        <Stack.Screen name="login" options={{ title: 'Sign in' }} />
+        <Stack.Screen name="register" options={{ title: 'Create account' }} />
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-        <Stack.Screen name="center/[id]" options={{ title: 'Evacuation Center Details' }} />
-        <Stack.Screen name="navigation" options={{ title: 'Evacuation Navigation' }} />
+        <Stack.Screen name="center/[id]" options={{ title: 'Shelter details' }} />
+        <Stack.Screen name="navigation" options={{ title: 'Evacuation route' }} />
         <Stack.Screen
           name="route-alert"
           options={{
-            title: 'Route Recalculation Alert',
+            title: 'Route update',
             presentation: 'modal',
-            headerStyle: { backgroundColor: COLORS.danger },
           }}
         />
-        <Stack.Screen name="hotlines" options={{ title: 'Emergency Hotline Directory' }} />
-        <Stack.Screen name="profile" options={{ title: 'Civilian Safety Profile' }} />
-        <Stack.Screen name="accessibility" options={{ title: 'Accessibility Settings' }} />
-        <Stack.Screen name="offline" options={{ title: 'Offline & Cached Data' }} />
-        <Stack.Screen name="mark-safe" options={{ title: 'Mark as Safe' }} />
-        <Stack.Screen name="history" options={{ title: 'Personal Evacuation History' }} />
-        <Stack.Screen name="notification-settings" options={{ title: 'Notification Settings' }} />
-        <Stack.Screen name="settings" options={{ title: 'General Settings' }} />
+        <Stack.Screen name="hotlines" options={{ title: 'Emergency hotlines' }} />
+        <Stack.Screen name="profile" options={{ title: 'Safety profile' }} />
+        <Stack.Screen name="accessibility" options={{ title: 'Accessibility' }} />
+        <Stack.Screen name="offline" options={{ title: 'Offline & cache' }} />
+        <Stack.Screen name="mark-safe" options={{ title: "I'm safe" }} />
+        <Stack.Screen name="history" options={{ title: 'Evacuation history' }} />
+        <Stack.Screen name="notification-settings" options={{ title: 'Notifications' }} />
+        <Stack.Screen name="settings" options={{ title: 'Settings' }} />
       </Stack>
     </View>
   );
@@ -87,5 +117,5 @@ export default function RootLayout() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: COLORS.navy900 },
+  container: { flex: 1, backgroundColor: COLORS.bg },
 });

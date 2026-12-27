@@ -21,6 +21,7 @@ import {
   scaledFont,
   SHELTER_STATUS_META,
   SPACING,
+  touchMinHeight,
 } from '../../theme/tokens';
 import type { DisasterType } from '../../types/models';
 
@@ -35,10 +36,9 @@ const DISASTER_FILTERS: ('all' | DisasterType)[] = [
 ];
 
 /**
- * Screen 8: Evacuation Center Locator
- * Searchable, filterable by disaster type and accessibility, displays exact
- * "Capacity information unavailable" when live capacity is unknown, and links
- * to Evacuation Center Details and Turn-by-Turn Navigation.
+ * Screen 8: Shelters Locator
+ * Searchable and filterable by disaster type and wheelchair accessibility,
+ * always showing exact "Capacity information unavailable" when live figures are absent.
  */
 export default function EvacuationCenterLocatorScreen() {
   const router = useRouter();
@@ -58,6 +58,7 @@ export default function EvacuationCenterLocatorScreen() {
   const [pwdOnly, setPwdOnly] = useState(false);
 
   const prefs = profile.accessibilityPrefs;
+  const minH = touchMinHeight(prefs);
   const activeCenterId = activeRoute?.targetCenter.id ?? null;
 
   const filteredCenters = useMemo(() => {
@@ -98,17 +99,23 @@ export default function EvacuationCenterLocatorScreen() {
       style={styles.page}
       contentContainerStyle={[styles.content, isWide && styles.contentWide]}
     >
-      <SectionCard accessibilityPrefs={prefs} style={{ gap: 10 }}>
-        <Text style={[styles.title, { fontSize: scaledFont(17, prefs) }]}>
-          Evacuation Center Locator
-        </Text>
-        <TextInput
-          style={styles.input}
-          value={search}
-          onChangeText={setSearch}
-          placeholder="Search shelter name, barangay, or municipality..."
-        />
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
+      <SectionCard accessibilityPrefs={prefs} style={{ gap: 12, padding: 16 }}>
+        <View style={styles.searchWrap}>
+          <Ionicons name="search-outline" size={18} color={COLORS.textMuted} />
+          <TextInput
+            style={styles.input}
+            value={search}
+            onChangeText={setSearch}
+            placeholder="Search shelter, barangay, or town"
+            placeholderTextColor={COLORS.textMuted}
+          />
+        </View>
+
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={{ gap: 8 }}
+        >
           {DISASTER_FILTERS.map((f) => {
             const active = f === disasterFilter;
             return (
@@ -117,41 +124,42 @@ export default function EvacuationCenterLocatorScreen() {
                 style={[styles.pill, active && styles.pillOn]}
                 onPress={() => setDisasterFilter(f)}
               >
-                <Text style={[styles.pillText, active && { color: '#FFFFFF' }]}>
-                  {f === 'all' ? 'All Disasters' : DISASTER_META[f].label}
+                <Text style={[styles.pillText, active && styles.pillTextOn]}>
+                  {f === 'all' ? 'All types' : DISASTER_META[f].label}
                 </Text>
               </TouchableOpacity>
             );
           })}
         </ScrollView>
+
         <TouchableOpacity
           style={styles.pwdToggle}
           onPress={() => setPwdOnly((v) => !v)}
         >
           <Ionicons
             name={pwdOnly ? 'checkbox' : 'square-outline'}
-            size={18}
-            color={COLORS.violet}
+            size={20}
+            color={COLORS.primary}
           />
-          <Text style={styles.pwdToggleText}>Show PWD wheelchair-ramp shelters only</Text>
+          <Text style={styles.pwdToggleText}>Wheelchair-accessible ramps only</Text>
         </TouchableOpacity>
       </SectionCard>
 
       {filteredCenters.length === 0 ? (
-        <SectionCard style={{ alignItems: 'center', paddingVertical: 26, gap: 6 }}>
+        <SectionCard style={styles.emptyCard}>
           <Ionicons name="business-outline" size={28} color={COLORS.textMuted} />
-          <Text style={styles.emptyTitle}>No Evacuation Centers Found</Text>
-          <Text style={styles.subText}>
+          <Text style={styles.emptyTitle}>No shelters found</Text>
+          <Text style={[styles.subText, { textAlign: 'center', maxWidth: 340 }]}>
             {centers.length === 0
-              ? 'No live shelter records are currently loaded. Configure your backend or switch to Isolated Demonstration Mode in Settings.'
-              : 'Adjust your search or disaster filter.'}
+              ? 'No shelter listings are loaded right now. Check back when connected or open Settings to explore sample data.'
+              : 'Try clearing your search or choosing a different disaster filter.'}
           </Text>
         </SectionCard>
       ) : (
         <View style={[styles.grid, isWide && styles.gridWide]}>
           {filteredCenters.map(({ center, distanceKm }) => {
             const st = SHELTER_STATUS_META[center.operationalStatus];
-            const isRec = activeRoute?.targetCenter.id === center.id;
+            const isRec = activeCenterId === center.id;
             const capText = formatCapacityDisplay(center);
             const estWalk =
               distanceKm !== null ? Math.max(2, Math.round((distanceKm / 4.2) * 60)) : null;
@@ -162,53 +170,44 @@ export default function EvacuationCenterLocatorScreen() {
                 accessibilityPrefs={prefs}
                 style={{
                   ...(isWide ? { width: '48.8%' } : {}),
-                  borderColor: isRec ? COLORS.safe : COLORS.border,
-                  borderWidth: isRec ? 2 : 1,
-                  gap: 8,
+                  borderColor: isRec ? COLORS.primary : COLORS.border,
+                  borderWidth: isRec ? 1.5 : 1,
+                  gap: 10,
                 }}
               >
                 <View style={styles.rowBetween}>
                   <View style={styles.rowGap}>
                     <Badge label={st.label} color={st.color} bg={st.bg} />
                     {isRec && (
-                      <Badge label="★ SAFEST ROUTE" color="#FFFFFF" bg={COLORS.safe} />
-                    )}
-                    {center.provenance.dataOrigin === 'demonstration' && (
-                      <Badge label="DEMO" color={COLORS.violet} bg={COLORS.violetBg} />
+                      <Badge
+                        label="Safest route"
+                        color={COLORS.primaryDark}
+                        bg={COLORS.primarySoft}
+                      />
                     )}
                   </View>
-                  <Text style={styles.elev}>▲ {center.elevationMeters}m</Text>
+                  <Text style={styles.elev}>Elev {center.elevationMeters} m</Text>
                 </View>
 
-                <Text style={[styles.centerName, { fontSize: scaledFont(15, prefs) }]}>
-                  {center.name}
-                </Text>
-                <Text style={styles.subText}>
-                  {center.address}
-                </Text>
+                <View style={{ gap: 3 }}>
+                  <Text style={[styles.centerName, { fontSize: scaledFont(17, prefs) }]}>
+                    {center.name}
+                  </Text>
+                  <Text style={styles.subText}>{center.address}</Text>
+                </View>
 
                 <Text style={styles.capLine}>{capText}</Text>
 
-                {distanceKm !== null && (
-                  <Text style={styles.metaText}>
-                    Approx. {distanceKm.toFixed(1)} km straight-line • Est. ~{estWalk} min walk
-                  </Text>
-                )}
-
-                <View style={styles.rowGap}>
-                  {center.equippedFor.map((d) => (
-                    <Badge
-                      key={d}
-                      label={DISASTER_META[d].label}
-                      color={DISASTER_META[d].color}
-                      bg={DISASTER_META[d].bg}
-                    />
-                  ))}
-                </View>
+                <Text style={styles.metaText}>
+                  {distanceKm !== null
+                    ? `${distanceKm.toFixed(1)} km away · ~${estWalk} min walk · `
+                    : ''}
+                  Equipped for {center.equippedFor.map((d) => DISASTER_META[d].label).join(', ')}
+                </Text>
 
                 <View style={styles.rowGap}>
                   <TouchableOpacity
-                    style={[styles.primaryBtn, { flex: 1 }]}
+                    style={[styles.secondaryBtn, { flex: 1, minHeight: minH }]}
                     onPress={() =>
                       router.push({
                         pathname: '/center/[id]',
@@ -216,11 +215,11 @@ export default function EvacuationCenterLocatorScreen() {
                       })
                     }
                   >
-                    <Text style={styles.primaryBtnText}>View Details</Text>
+                    <Text style={styles.secondaryBtnText}>Details</Text>
                   </TouchableOpacity>
                   {center.operationalStatus === 'open' && (
                     <TouchableOpacity
-                      style={[styles.navBtn, { flex: 1 }]}
+                      style={[styles.primaryBtn, { flex: 1, minHeight: minH }]}
                       onPress={() => {
                         if (disasterFilter !== 'all') {
                           setActiveDisasterType(disasterFilter);
@@ -229,7 +228,7 @@ export default function EvacuationCenterLocatorScreen() {
                         router.push('/navigation');
                       }}
                     >
-                      <Ionicons name="navigate" size={14} color="#FFFFFF" />
+                      <Ionicons name="navigate-outline" size={16} color="#FFFFFF" />
                       <Text style={styles.primaryBtnText}>Directions</Text>
                     </TouchableOpacity>
                   )}
@@ -247,55 +246,74 @@ export default function EvacuationCenterLocatorScreen() {
 
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: COLORS.bg },
-  content: { padding: SPACING.md, paddingBottom: 36, gap: 12 },
-  contentWide: { maxWidth: 1200, width: '100%', alignSelf: 'center', padding: SPACING.lg },
-  title: { fontWeight: '900', color: COLORS.textPrimary },
-  input: {
+  content: { padding: SPACING.lg, paddingBottom: 36, gap: 14 },
+  contentWide: { maxWidth: 1160, width: '100%', alignSelf: 'center', padding: SPACING.xxl },
+  searchWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    minHeight: 48,
     borderWidth: 1,
     borderColor: COLORS.borderStrong,
     backgroundColor: COLORS.surfaceMuted,
     borderRadius: RADIUS.sm,
-    paddingHorizontal: 12,
+    paddingHorizontal: 14,
+  },
+  input: {
+    flex: 1,
+    fontSize: 15,
+    color: COLORS.textPrimary,
     paddingVertical: 10,
-    fontSize: 14,
   },
   pill: {
-    paddingHorizontal: 11,
-    paddingVertical: 6,
+    minHeight: 38,
+    paddingHorizontal: 13,
     borderRadius: RADIUS.pill,
     borderWidth: 1,
     borderColor: COLORS.borderStrong,
-    backgroundColor: COLORS.surfaceMuted,
-  },
-  pillOn: { backgroundColor: COLORS.navy900, borderColor: COLORS.navy900 },
-  pillText: { fontSize: 11, fontWeight: '700', color: COLORS.textSecondary },
-  pwdToggle: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  pwdToggleText: { fontSize: 12, fontWeight: '700', color: COLORS.violet },
-  emptyTitle: { fontSize: 15, fontWeight: '800', color: COLORS.textPrimary },
-  subText: { fontSize: 12, color: COLORS.textSecondary, lineHeight: 17 },
-  grid: { gap: 12 },
-  gridWide: { flexDirection: 'row', flexWrap: 'wrap', gap: 14 },
-  rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' },
-  rowGap: { flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' },
-  elev: { fontSize: 11, fontWeight: '800', color: COLORS.safe },
-  centerName: { fontWeight: '800', color: COLORS.textPrimary },
-  capLine: { fontSize: 12, fontWeight: '800', color: COLORS.navy800 },
-  metaText: { fontSize: 11, color: COLORS.textMuted },
-  primaryBtn: {
-    backgroundColor: COLORS.navy900,
-    paddingVertical: 10,
-    borderRadius: RADIUS.md,
-    alignItems: 'center',
+    backgroundColor: COLORS.surface,
     justifyContent: 'center',
   },
-  navBtn: {
-    backgroundColor: COLORS.safe,
-    paddingVertical: 10,
+  pillOn: { backgroundColor: COLORS.primaryDark, borderColor: COLORS.primaryDark },
+  pillText: { fontSize: 13, fontWeight: '600', color: COLORS.textSecondary },
+  pillTextOn: { color: '#FFFFFF' },
+  pwdToggle: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 36 },
+  pwdToggleText: { fontSize: 13, fontWeight: '600', color: COLORS.textPrimary },
+  emptyCard: { alignItems: 'center', paddingVertical: 32, gap: 8 },
+  emptyTitle: { fontSize: 15, fontWeight: '700', color: COLORS.textPrimary },
+  subText: { fontSize: 13, color: COLORS.textSecondary, lineHeight: 19 },
+  grid: { gap: 12 },
+  gridWide: { flexDirection: 'row', flexWrap: 'wrap', gap: 16 },
+  rowBetween: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    flexWrap: 'wrap',
+  },
+  rowGap: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
+  elev: { fontSize: 12, fontWeight: '600', color: COLORS.primary },
+  centerName: { fontWeight: '700', color: COLORS.textPrimary },
+  capLine: { fontSize: 13, fontWeight: '600', color: COLORS.textPrimary },
+  metaText: { fontSize: 12, color: COLORS.textMuted, lineHeight: 18 },
+  primaryBtn: {
+    backgroundColor: COLORS.primaryDark,
     borderRadius: RADIUS.md,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 5,
+    gap: 6,
+    paddingHorizontal: 14,
   },
-  primaryBtnText: { color: '#FFFFFF', fontSize: 12, fontWeight: '800' },
+  primaryBtnText: { color: '#FFFFFF', fontSize: 14, fontWeight: '600' },
+  secondaryBtn: {
+    backgroundColor: COLORS.surfaceMuted,
+    borderWidth: 1,
+    borderColor: COLORS.borderStrong,
+    borderRadius: RADIUS.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 14,
+  },
+  secondaryBtnText: { color: COLORS.textPrimary, fontSize: 14, fontWeight: '600' },
 });

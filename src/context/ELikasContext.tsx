@@ -265,6 +265,8 @@ interface ELikasContextValue {
   markOnboardingDone: () => void;
 
   setDataSourceMode: (mode: DataSourceMode) => void;
+  enterDemoMode: () => Promise<void>;
+  exitDemoMode: () => void;
   refreshLiveDisasterData: () => Promise<void>;
   toggleManualOfflineMode: () => void;
   downloadOfflineCacheNow: () => Promise<void>;
@@ -386,7 +388,9 @@ export const ELikasProvider: React.FC<{ children: React.ReactNode }> = ({
   const [activeToast, setActiveToast] = useState<ActiveToastBanner | null>(null);
 
   const [gpsPermission, setGpsPermission] = useState<GpsPermissionState>('unknown');
-  const [currentLocation, setCurrentLocation] = useState<LocationFix | null>(null);
+  // Strictly separate actual device/manual location from demo sample origin
+  const [liveLocation, setLiveLocation] = useState<LocationFix | null>(null);
+  const [demoOrigin, setDemoOrigin] = useState<LocationFix | null>(null);
   const [isLiveGpsWatchActive, setIsLiveGpsWatchActive] = useState(false);
 
   const [profile, setProfile] = useState<CivilianProfile>(() =>
@@ -399,7 +403,9 @@ export const ELikasProvider: React.FC<{ children: React.ReactNode }> = ({
   const [shareSession, setShareSession] = useState<LocationShareSession | null>(null);
   const [sharedWithMe, setSharedWithMe] = useState<SharedLocationView[]>([]);
   const [contactLogs, setContactLogs] = useState<ContactNotificationLog[]>([]);
-  const [checkIns, setCheckIns] = useState<PersonalCheckIn[]>([]);
+  // Strictly separate real personal check-in history from practice-only demo state
+  const [liveCheckIns, setLiveCheckIns] = useState<PersonalCheckIn[]>([]);
+  const [demoCheckIns, setDemoCheckIns] = useState<PersonalCheckIn[]>([]);
   const [notificationPrefs, setNotificationPrefs] = useState<NotificationPreferences>(
     DEFAULT_NOTIFICATION_PREFS
   );
@@ -533,7 +539,8 @@ export const ELikasProvider: React.FC<{ children: React.ReactNode }> = ({
     stopGpsWatch();
     previousRouteRef.current = null;
     registeredPushTokenRef.current = null;
-    setCurrentLocation(null);
+    setLiveLocation(null);
+    setDemoOrigin(null);
     setPreferredCenterId(null);
     setRouteChangeAssessment(null);
     setAiInterpretation(null);
@@ -541,7 +548,8 @@ export const ELikasProvider: React.FC<{ children: React.ReactNode }> = ({
     setSharedWithMe([]);
     setIncomingInvitations([]);
     setContacts([]);
-    setCheckIns([]);
+    setLiveCheckIns([]);
+    setDemoCheckIns([]);
     setContactLogs([]);
     setOfflineWriteQueue([]);
     setPushTokenRegistered(false);
@@ -629,21 +637,15 @@ export const ELikasProvider: React.FC<{ children: React.ReactNode }> = ({
       setStorageError(readErr);
 
       if (publicCache) {
-        setDataSourceModeState(publicCache.dataSourceMode);
         setHasCompletedOnboarding(publicCache.hasCompletedOnboarding);
-        if (publicCache.dataSourceMode === 'live') {
-          setLiveHazards(publicCache.hazards);
-          setLiveCenters(publicCache.centers);
-          setLiveRoads(publicCache.roads);
-          setLiveAlerts(publicCache.alerts);
-        } else {
-          // Re-mint fresh evergreen demo timestamps on restart without touching official live timestamps
-          const now = Date.now();
-          setDemoHazards(buildDemoHazardZones(now));
-          setDemoCenters(buildDemoEvacuationCenters(now));
-          setDemoRoads(buildDemoRoadSegments(CAMARINES_NORTE_BASE_ROAD_SEGMENTS, now));
-          setDemoAlerts(buildDemoAlerts(now));
-        }
+        setLiveHazards(publicCache.hazards);
+        setLiveCenters(publicCache.centers);
+        setLiveRoads(publicCache.roads);
+        setLiveAlerts(publicCache.alerts);
+        // Always restore into standard live mode so demo never bleeds across sessions
+        setDataSourceModeState('live');
+        setDemoOrigin(null);
+        setDemoCheckIns([]);
         setNotifiedAlertIds(publicCache.notifiedAlertIds || []);
         setLastLiveDataFetchedAt(publicCache.lastLiveDataFetchedAt);
         setCacheSavedAt(publicCache.cachedAt);
@@ -656,14 +658,18 @@ export const ELikasProvider: React.FC<{ children: React.ReactNode }> = ({
         setProfile(sensitiveState.profile);
         setContacts(sensitiveState.contacts);
         setShareSession(sensitiveState.shareSession);
-        setCheckIns(sensitiveState.checkIns);
+        setLiveCheckIns(sensitiveState.checkIns);
         setContactLogs(sensitiveState.contactLogs);
         setNotificationPrefs({
           ...DEFAULT_NOTIFICATION_PREFS,
           ...sensitiveState.notificationPrefs,
           criticalSafetyAlertsLocked: true,
         });
-        setCurrentLocation(sensitiveState.lastLocation);
+        const restoredLoc =
+          sensitiveState.lastLocation?.source === 'demo_preset'
+            ? null
+            : sensitiveState.lastLocation;
+        setLiveLocation(restoredLoc);
         setOfflineWriteQueue(sensitiveState.offlineWriteQueue);
         if (sensitiveState.lastRoute) {
           previousRouteRef.current = sensitiveState.lastRoute;
@@ -672,10 +678,10 @@ export const ELikasProvider: React.FC<{ children: React.ReactNode }> = ({
         setProfile(createEmptyProfile(targetUid, targetMode === 'guest', targetEmail ?? ''));
         setContacts([]);
         setShareSession(null);
-        setCheckIns([]);
+        setLiveCheckIns([]);
         setContactLogs([]);
         setNotificationPrefs(DEFAULT_NOTIFICATION_PREFS);
-        setCurrentLocation(null);
+        setLiveLocation(null);
         setOfflineWriteQueue([]);
       }
 
@@ -700,7 +706,7 @@ export const ELikasProvider: React.FC<{ children: React.ReactNode }> = ({
           setIncomingInvitations(cloud.incomingInvitations);
           setShareSession(cloud.activeShareSession);
           setSharedWithMe(cloud.sharedWithMe);
-          setCheckIns(cloud.checkIns);
+          setLiveCheckIns(cloud.checkIns);
           if (cloud.notificationPrefs) {
             setNotificationPrefs({
               ...DEFAULT_NOTIFICATION_PREFS,
@@ -723,6 +729,8 @@ export const ELikasProvider: React.FC<{ children: React.ReactNode }> = ({
     };
   }, [authSession.uid, authSession.mode, authSession.email]);
 
+  const currentLocation = dataSourceMode === 'demo' ? demoOrigin : liveLocation;
+  const checkIns = dataSourceMode === 'demo' ? demoCheckIns : liveCheckIns;
   const roadSegments = dataSourceMode === 'demo' ? demoRoads : liveRoads;
   const rawHazards = dataSourceMode === 'demo' ? demoHazards : liveHazards;
   const centers = dataSourceMode === 'demo' ? demoCenters : liveCenters;
@@ -823,12 +831,13 @@ export const ELikasProvider: React.FC<{ children: React.ReactNode }> = ({
     const now = new Date().toISOString();
     savePublicDisasterCache({
       scopeId,
-      dataSourceMode,
+      // Never write demo mode or sample data over the live public cache
+      dataSourceMode: 'live',
       hasCompletedOnboarding,
-      hazards: rawHazards,
-      centers,
-      roads: roadSegments,
-      alerts: rawAlerts,
+      hazards: liveHazards,
+      centers: liveCenters,
+      roads: liveRoads,
+      alerts: liveAlerts,
       notifiedAlertIds: notifiedAlertIds.slice(-200),
       lastLiveDataFetchedAt,
       cachedAt: now,
@@ -845,12 +854,11 @@ export const ELikasProvider: React.FC<{ children: React.ReactNode }> = ({
     hydratedUid,
     authSession.uid,
     scopeId,
-    dataSourceMode,
     hasCompletedOnboarding,
-    rawHazards,
-    centers,
-    roadSegments,
-    rawAlerts,
+    liveHazards,
+    liveCenters,
+    liveRoads,
+    liveAlerts,
     notifiedAlertIds,
     lastLiveDataFetchedAt,
   ]);
@@ -865,11 +873,12 @@ export const ELikasProvider: React.FC<{ children: React.ReactNode }> = ({
       profile,
       contacts,
       shareSession,
-      checkIns,
+      // Strictly persist real personal check-ins, real location, and real route only
+      checkIns: liveCheckIns,
       contactLogs,
       notificationPrefs,
-      lastLocation: currentLocation,
-      lastRoute: activeRoute,
+      lastLocation: liveLocation,
+      lastRoute: dataSourceMode === 'live' ? activeRoute : null,
       offlineWriteQueue,
       savedAt: now,
     }).catch((err) => {
@@ -884,13 +893,14 @@ export const ELikasProvider: React.FC<{ children: React.ReactNode }> = ({
     hydratedUid,
     authSession.uid,
     scopeId,
+    dataSourceMode,
     profile,
     contacts,
     shareSession,
-    checkIns,
+    liveCheckIns,
     contactLogs,
     notificationPrefs,
-    currentLocation,
+    liveLocation,
     activeRoute,
     offlineWriteQueue,
   ]);
@@ -962,7 +972,7 @@ export const ELikasProvider: React.FC<{ children: React.ReactNode }> = ({
     if (!isBackendApiConfigured) {
       setLiveFeedReachable(false);
       setLastLiveDataError(
-        'Backend API URL not configured. Use official PAGASA/PHIVOLCS links or Demonstration Mode.'
+        'Live advisories are currently unavailable. Check official PAGASA and PHIVOLCS bulletins for updates.'
       );
       return;
     }
@@ -1016,7 +1026,7 @@ export const ELikasProvider: React.FC<{ children: React.ReactNode }> = ({
         syncedCount += 1;
         if (op.type === 'check_in_create' || op.type === 'check_in_update') {
           const ciId = String(op.payload.id || '');
-          setCheckIns((prev) =>
+          setLiveCheckIns((prev) =>
             prev.map((c) => (c.id === ciId ? { ...c, syncStatus: 'synced' } : c))
           );
         }
@@ -1184,11 +1194,39 @@ export const ELikasProvider: React.FC<{ children: React.ReactNode }> = ({
       });
       if (startInDemoMode) {
         const now = Date.now();
+        previousRouteRef.current = null;
+        setRouteChangeAssessment(null);
+        setPreferredCenterId(null);
+        setAiInterpretation(null);
+        setActiveDisasterType('flood');
         setDemoHazards(buildDemoHazardZones(now));
         setDemoCenters(buildDemoEvacuationCenters(now));
         setDemoRoads(buildDemoRoadSegments(CAMARINES_NORTE_BASE_ROAD_SEGMENTS, now));
         setDemoAlerts(buildDemoAlerts(now));
+        setDemoCheckIns([]);
+        setDemoOrigin({
+          lat: 14.1352,
+          lng: 122.9825,
+          accuracyMeters: null,
+          source: 'demo_preset',
+          label: 'Bagasbas coast (Sample origin)',
+          updatedAt: new Date(now).toISOString(),
+        });
         setDataSourceModeState('demo');
+      } else {
+        // Force regular mode and clear all demo-only state cleanly
+        previousRouteRef.current = null;
+        setRouteChangeAssessment(null);
+        setPreferredCenterId(null);
+        setAiInterpretation(null);
+        setActiveDisasterType('flood');
+        setDemoOrigin(null);
+        setDemoHazards([]);
+        setDemoCenters([]);
+        setDemoRoads([]);
+        setDemoAlerts([]);
+        setDemoCheckIns([]);
+        setDataSourceModeState('live');
       }
       setHasCompletedOnboarding(true);
     },
@@ -1330,32 +1368,58 @@ export const ELikasProvider: React.FC<{ children: React.ReactNode }> = ({
 
   // ================= DATA MODE & OFFLINE ACTIONS =================
 
+  const enterDemoMode = useCallback(async () => {
+    if (shareSession?.active) {
+      await stopAndRevokeLocationShare().catch(() => {});
+    }
+    const now = Date.now();
+    previousRouteRef.current = null;
+    setRouteChangeAssessment(null);
+    setPreferredCenterId(null);
+    setAiInterpretation(null);
+    setActiveDisasterType('flood');
+    setDemoHazards(buildDemoHazardZones(now));
+    setDemoCenters(buildDemoEvacuationCenters(now));
+    setDemoRoads(buildDemoRoadSegments(CAMARINES_NORTE_BASE_ROAD_SEGMENTS, now));
+    setDemoAlerts(buildDemoAlerts(now));
+    setDemoCheckIns([]);
+    setDemoOrigin({
+      lat: 14.1352,
+      lng: 122.9825,
+      accuracyMeters: null,
+      source: 'demo_preset',
+      label: 'Bagasbas coast (Sample origin)',
+      updatedAt: new Date(now).toISOString(),
+    });
+    setDataSourceModeState('demo');
+    setHasCompletedOnboarding(true);
+  }, [shareSession, stopAndRevokeLocationShare]);
+
+  const exitDemoMode = useCallback(() => {
+    previousRouteRef.current = null;
+    setRouteChangeAssessment(null);
+    setPreferredCenterId(null);
+    setAiInterpretation(null);
+    setActiveDisasterType('flood');
+    setDemoOrigin(null);
+    setDemoHazards([]);
+    setDemoCenters([]);
+    setDemoRoads([]);
+    setDemoAlerts([]);
+    setDemoCheckIns([]);
+    setDataSourceModeState('live');
+    showToast('Returned to standard mode', 'Sample data and sample origin cleared.', 'info');
+  }, [showToast]);
+
   const setDataSourceMode = useCallback(
     (mode: DataSourceMode) => {
-      if (mode === 'demo' && shareSession?.active) {
-        stopAndRevokeLocationShare().catch(() => {});
-      }
-      previousRouteRef.current = null;
-      setRouteChangeAssessment(null);
-      setPreferredCenterId(null);
-      setDataSourceModeState(mode);
       if (mode === 'demo') {
-        const now = Date.now();
-        setLiveFeedReachable(false);
-        setDemoHazards(buildDemoHazardZones(now));
-        setDemoCenters(buildDemoEvacuationCenters(now));
-        setDemoRoads(buildDemoRoadSegments(CAMARINES_NORTE_BASE_ROAD_SEGMENTS, now));
-        setDemoAlerts(buildDemoAlerts(now));
+        void enterDemoMode();
+      } else {
+        exitDemoMode();
       }
-      showToast(
-        mode === 'demo' ? 'Demonstration Mode Active' : 'Live Data Mode Active',
-        mode === 'demo'
-          ? 'Showing clearly labeled sample data.'
-          : 'Sample data hidden; querying live backend.',
-        mode === 'demo' ? 'warning' : 'info'
-      );
     },
-    [shareSession, stopAndRevokeLocationShare, showToast]
+    [enterDemoMode, exitDemoMode]
   );
 
   const toggleManualOfflineMode = useCallback(() => {
@@ -1375,25 +1439,24 @@ export const ELikasProvider: React.FC<{ children: React.ReactNode }> = ({
     setCacheSavedAt(now);
     await savePublicDisasterCache({
       scopeId,
-      dataSourceMode,
+      dataSourceMode: 'live',
       hasCompletedOnboarding,
-      hazards: rawHazards,
-      centers,
-      roads: roadSegments,
-      alerts: rawAlerts,
+      hazards: liveHazards,
+      centers: liveCenters,
+      roads: liveRoads,
+      alerts: liveAlerts,
       notifiedAlertIds,
       lastLiveDataFetchedAt,
       cachedAt: now,
     });
-    showToast('Offline Cache Saved', 'Local road graph, advisories, and directory saved.', 'info');
+    showToast('Offline pack saved', 'Local road map and verified hotlines saved.', 'info');
   }, [
     scopeId,
-    dataSourceMode,
     hasCompletedOnboarding,
-    rawHazards,
-    centers,
-    roadSegments,
-    rawAlerts,
+    liveHazards,
+    liveCenters,
+    liveRoads,
+    liveAlerts,
     notifiedAlertIds,
     lastLiveDataFetchedAt,
     showToast,
@@ -1415,36 +1478,44 @@ export const ELikasProvider: React.FC<{ children: React.ReactNode }> = ({
   // ================= LOCATION & MAP ACTIONS =================
 
   const requestDeviceGps = useCallback(async (): Promise<GpsPermissionState> => {
+    if (dataSourceMode === 'demo') {
+      showToast(
+        'Practice mode',
+        'Demo uses sample origins so your real GPS stays separate. Exit demo to use device GPS.',
+        'info'
+      );
+      return gpsPermission;
+    }
     try {
       const servicesOn = await Location.hasServicesEnabledAsync().catch(() => true);
       if (!servicesOn) {
         setGpsPermission('unavailable');
         if (shareSession?.active) await stopAndRevokeLocationShare();
-        showToast('GPS Disabled', 'Enable GPS or choose a manual planning pin.', 'warning');
+        showToast('GPS disabled', 'Enable GPS or pick a starting point on the map.', 'warning');
         return 'unavailable';
       }
       const { status } = await Location.requestForegroundPermissionsAsync();
       if (status !== 'granted') {
         setGpsPermission('denied');
         if (shareSession?.active) await stopAndRevokeLocationShare();
-        showToast('GPS Denied', 'Location is never fabricated when denied.', 'warning');
+        showToast('Location access denied', 'Your location is never guessed when access is off.', 'warning');
         return 'denied';
       }
       setGpsPermission('granted');
       const pos = await Location.getCurrentPositionAsync({
         accuracy: Location.Accuracy.Balanced,
       });
-      setCurrentLocation({
+      setLiveLocation({
         lat: Number(pos.coords.latitude.toFixed(6)),
         lng: Number(pos.coords.longitude.toFixed(6)),
         accuracyMeters:
           pos.coords.accuracy !== null ? Math.round(pos.coords.accuracy) : null,
         source: 'gps',
-        label: 'Device GPS Fix',
+        label: 'Device GPS',
         updatedAt: new Date().toISOString(),
       });
       showToast(
-        'GPS Locked',
+        'GPS locked',
         `${pos.coords.latitude.toFixed(4)}, ${pos.coords.longitude.toFixed(4)}`,
         'info'
       );
@@ -1452,21 +1523,32 @@ export const ELikasProvider: React.FC<{ children: React.ReactNode }> = ({
     } catch {
       setGpsPermission('unavailable');
       if (shareSession?.active) await stopAndRevokeLocationShare();
-      showToast('GPS Unavailable', 'Select a manual planning pin if needed.', 'warning');
+      showToast('GPS unavailable', 'Pick a starting point on the map if needed.', 'warning');
       return 'unavailable';
     }
-  }, [shareSession, stopAndRevokeLocationShare, showToast]);
+  }, [dataSourceMode, gpsPermission, shareSession, stopAndRevokeLocationShare, showToast]);
 
   const setManualReferenceLocation = useCallback(
     (point: GeoPoint, label: string) => {
+      if (dataSourceMode === 'demo') {
+        setDemoOrigin({
+          lat: Number(point.lat.toFixed(6)),
+          lng: Number(point.lng.toFixed(6)),
+          accuracyMeters: null,
+          source: 'demo_preset',
+          label,
+          updatedAt: new Date().toISOString(),
+        });
+        return;
+      }
       if (shareSession?.active) {
         stopAndRevokeLocationShare().catch(() => {});
       }
-      setCurrentLocation({
+      setLiveLocation({
         lat: Number(point.lat.toFixed(6)),
         lng: Number(point.lng.toFixed(6)),
         accuracyMeters: null,
-        source: dataSourceMode === 'demo' ? 'demo_preset' : 'manual_reference',
+        source: 'manual_reference',
         label,
         updatedAt: new Date().toISOString(),
       });
@@ -1475,13 +1557,19 @@ export const ELikasProvider: React.FC<{ children: React.ReactNode }> = ({
   );
 
   const clearLocationFix = useCallback(() => {
+    if (dataSourceMode === 'demo') {
+      setDemoOrigin(null);
+      previousRouteRef.current = null;
+      setRouteChangeAssessment(null);
+      return;
+    }
     if (shareSession?.active) {
       stopAndRevokeLocationShare().catch(() => {});
     }
-    setCurrentLocation(null);
+    setLiveLocation(null);
     previousRouteRef.current = null;
     setRouteChangeAssessment(null);
-  }, [shareSession, stopAndRevokeLocationShare]);
+  }, [dataSourceMode, shareSession, stopAndRevokeLocationShare]);
 
   const toggleMapLayer = useCallback((layer: keyof MapLayerVisibility) => {
     setMapLayers((prev) => ({ ...prev, [layer]: !prev[layer] }));
@@ -1521,11 +1609,11 @@ export const ELikasProvider: React.FC<{ children: React.ReactNode }> = ({
 
   const simulateDemoRouteHazard = useCallback(() => {
     if (dataSourceMode !== 'demo') {
-      showToast('Demo Only', 'Enable Demonstration Mode to test route hazard injection.', 'warning');
+      showToast('Demo only', 'Open demo mode from Settings to preview route recalculation.', 'info');
       return;
     }
     if (!activeRoute || activeRoute.steps.length === 0) {
-      showToast('No Active Route', 'Pick a Camarines Norte location first.', 'warning');
+      showToast('No active route', 'Choose a sample starting point first.', 'warning');
       return;
     }
     const targetSegId = activeRoute.segmentIds[0];
@@ -1547,7 +1635,7 @@ export const ELikasProvider: React.FC<{ children: React.ReactNode }> = ({
               ...r,
               status: 'flooded',
               floodDepthCm: 75,
-              conditionNote: '[DEMO] Simulated hazard closure on active route',
+              conditionNote: 'Sample flood closure along route',
             }
           : r
       )
@@ -1556,17 +1644,17 @@ export const ELikasProvider: React.FC<{ children: React.ReactNode }> = ({
       {
         id: `demo_reroute_${Date.now()}`,
         sourceAlertId: `DEMO-REROUTE-${targetSegId}`,
-        title: `[DEMO] Route Safety Warning — ${seg.name}`,
-        message: `Demonstration flood hazard intersects ${seg.name}. Inspect your recalculated route.`,
+        title: `Route update — ${seg.name}`,
+        message: `A sample flood hazard now crosses ${seg.name}. Review the updated route.`,
         category: 'route_safety_warning',
         severity: 'critical',
         disasterType: activeDisasterType,
         affectedArea: seg.name,
         municipality: 'Daet',
-        affectedBarangays: ['Active Route Corridor'],
+        affectedBarangays: ['Active route corridor'],
         center: midpoint,
         radiusKm: 0.6,
-        recommendedAction: 'Open Route Recalculation Alert to review the safer path.',
+        recommendedAction: 'Review the safer alternative route.',
         isOfficialAdvisory: false,
         provenance: newHz.provenance,
         read: false,
@@ -1884,13 +1972,15 @@ export const ELikasProvider: React.FC<{ children: React.ReactNode }> = ({
         throw new Error('Sign in to start live in-app GPS sharing.');
       }
       if (!isBackendApiConfigured) {
-        throw new Error('Configure EXPO_PUBLIC_API_BASE_URL for live GPS sharing.');
+        throw new Error('Live location sharing is unavailable on this build.');
       }
       if (isEffectivelyOffline) {
         throw new Error('Cannot start live GPS sharing while offline.');
       }
       if (dataSourceMode === 'demo') {
-        throw new Error('Live GPS sharing is disabled in Demonstration Mode.');
+        throw new Error(
+          'Practice only: live location sharing is disabled in demo mode. Exit demo first.'
+        );
       }
       if (!params.consentConfirmed) {
         throw new Error('Explicit consent confirmation is required.');
@@ -1907,12 +1997,12 @@ export const ELikasProvider: React.FC<{ children: React.ReactNode }> = ({
       );
       if (nonEligible.length > 0) {
         throw new Error(
-          `Only app contacts with independently accepted invitations can receive live GPS shares.`
+          'Only app contacts who have accepted your invitation can receive live GPS shares.'
         );
       }
-      if (!currentLocation || currentLocation.source !== 'gps') {
+      if (!liveLocation || liveLocation.source !== 'gps') {
         throw new Error(
-          'Live GPS sharing requires a real device GPS fix (manual/demo points cannot be shared).'
+          'Live GPS sharing requires a real device GPS fix. Planning pins and sample origins cannot be shared.'
         );
       }
 
@@ -1921,16 +2011,21 @@ export const ELikasProvider: React.FC<{ children: React.ReactNode }> = ({
       }));
       if (perm.status !== 'granted') {
         setGpsPermission('denied');
-        throw new Error('Foreground GPS permission is required.');
+        throw new Error('Location permission is required for live GPS sharing.');
       }
+
+      const safeDestination =
+        activeRoute && activeRoute.targetCenter.provenance.dataOrigin !== 'demonstration'
+          ? activeRoute.targetCenter.name
+          : null;
 
       const clampedHours = Math.max(1, Math.min(24, params.durationHours));
       const created = await startLocationShareApi({
         selectedRecipientIds: selectedContacts.map((c) => c.id),
         durationHours: clampedHours,
         consentConfirmed: true,
-        initialPoint: { lat: currentLocation.lat, lng: currentLocation.lng },
-        destinationName: activeRoute?.targetCenter.name ?? null,
+        initialPoint: { lat: liveLocation.lat, lng: liveLocation.lng },
+        destinationName: safeDestination,
       });
 
       setShareSession(created);
@@ -1948,12 +2043,12 @@ export const ELikasProvider: React.FC<{ children: React.ReactNode }> = ({
               lng: Number(loc.coords.longitude.toFixed(6)),
             };
             const ts = new Date().toISOString();
-            setCurrentLocation({
+            setLiveLocation({
               ...pt,
               accuracyMeters:
                 loc.coords.accuracy !== null ? Math.round(loc.coords.accuracy) : null,
               source: 'gps',
-              label: 'Device GPS Fix (Live)',
+              label: 'Device GPS (Live)',
               updatedAt: ts,
             });
             setShareSession((prev) =>
@@ -1992,14 +2087,14 @@ export const ELikasProvider: React.FC<{ children: React.ReactNode }> = ({
           ...prev,
         ].slice(0, 40)
       );
-      showToast('Live GPS Sharing Active', `Expires at ${new Date(created.expiresAt).toLocaleTimeString()}.`, 'info');
+      showToast('Live sharing active', `Ends at ${new Date(created.expiresAt).toLocaleTimeString()}.`, 'info');
     },
     [
       authSession.mode,
       isEffectivelyOffline,
       dataSourceMode,
       contacts,
-      currentLocation,
+      liveLocation,
       activeRoute,
       stopGpsWatch,
       showToast,
@@ -2013,16 +2108,28 @@ export const ELikasProvider: React.FC<{ children: React.ReactNode }> = ({
       includeCoordinates: boolean;
       note?: string;
     }) => {
-      const recipients = contacts.filter((c) => params.recipientIds.includes(c.id));
-      if (recipients.length === 0) {
-        showToast('Select Contacts', 'Choose at least one contact first.', 'warning');
+      if (dataSourceMode === 'demo') {
+        showToast(
+          'Practice only',
+          'Real SMS updates are paused in demo mode. Exit demo to message contacts.',
+          'info'
+        );
         return;
       }
+      const recipients = contacts.filter((c) => params.recipientIds.includes(c.id));
+      if (recipients.length === 0) {
+        showToast('Select contacts', 'Choose at least one contact first.', 'warning');
+        return;
+      }
+      const safeDestination =
+        activeRoute && activeRoute.targetCenter.provenance.dataOrigin !== 'demonstration'
+          ? activeRoute.targetCenter.name
+          : null;
       const smsText = buildConsentShareSmsText({
         senderName: profile.fullName || 'e-Likas User',
         statusLabel: params.statusLabel,
-        location: params.includeCoordinates && currentLocation ? currentLocation : null,
-        destinationName: activeRoute?.targetCenter.name ?? null,
+        location: params.includeCoordinates && liveLocation ? liveLocation : null,
+        destinationName: safeDestination,
         note: params.note,
       });
 
@@ -2048,15 +2155,15 @@ export const ELikasProvider: React.FC<{ children: React.ReactNode }> = ({
       );
       showToast(
         res.outcome === 'composer_opened'
-          ? 'SMS Composer Opened'
+          ? 'SMS composer opened'
           : res.outcome === 'cancelled'
-          ? 'SMS Cancelled'
-          : 'SMS Unavailable',
+          ? 'SMS cancelled'
+          : 'SMS unavailable',
         res.summary,
         res.outcome === 'composer_opened' ? 'info' : 'warning'
       );
     },
-    [contacts, profile.fullName, currentLocation, activeRoute, showToast]
+    [dataSourceMode, contacts, profile.fullName, liveLocation, activeRoute, showToast]
   );
 
   const submitPersonalCheckIn = useCallback(
@@ -2068,12 +2175,21 @@ export const ELikasProvider: React.FC<{ children: React.ReactNode }> = ({
       notifyContactIds: string[];
       composeSmsForContacts: boolean;
     }): Promise<PersonalCheckIn> => {
+      if (dataSourceMode === 'demo') {
+        showToast(
+          'Practice only',
+          'Real check-ins and family notifications are paused in demo mode. Exit demo first.',
+          'info'
+        );
+        throw new Error('Practice only: exit demo mode to record a real safety check-in.');
+      }
       const now = new Date().toISOString();
-      const center = centers.find((c) => c.id === params.centerId) ?? null;
+      // Strictly match only non-demonstration shelters and actual live location
+      const center = liveCenters.find((c) => c.id === params.centerId) ?? null;
 
       const attachedLocation: GeoPoint | null =
-        params.includeLocationConsent && currentLocation
-          ? { lat: currentLocation.lat, lng: currentLocation.lng }
+        params.includeLocationConsent && liveLocation
+          ? { lat: liveLocation.lat, lng: liveLocation.lng }
           : null;
 
       const record: PersonalCheckIn = {
@@ -2135,30 +2251,31 @@ export const ELikasProvider: React.FC<{ children: React.ReactNode }> = ({
         }
       }
 
-      setCheckIns((prev) => [record, ...prev]);
+      setLiveCheckIns((prev) => [record, ...prev]);
 
       if (params.composeSmsForContacts && params.notifyContactIds.length > 0) {
         await composeSmsLocationUpdate({
           recipientIds: params.notifyContactIds,
           statusLabel:
             params.status === 'safe'
-              ? `MARKED AS SAFE${center ? ` at ${center.name}` : ''}`
-              : params.status.replace('_', ' ').toUpperCase(),
+              ? `Marked safe${center ? ` at ${center.name}` : ''}`
+              : params.status.replace('_', ' '),
           includeCoordinates: params.includeLocationConsent,
           note: params.note,
         });
       }
 
       showToast(
-        params.status === 'safe' ? 'Marked as Safe' : 'Status Recorded',
+        params.status === 'safe' ? 'Marked as safe' : 'Status recorded',
         'Saved to personal history. Hazard monitoring remains active.',
         'info'
       );
       return record;
     },
     [
-      centers,
-      currentLocation,
+      dataSourceMode,
+      liveCenters,
+      liveLocation,
       authSession.uid,
       authSession.mode,
       isEffectivelyOffline,
@@ -2177,10 +2294,18 @@ export const ELikasProvider: React.FC<{ children: React.ReactNode }> = ({
         includeLocationConsent?: boolean;
       }
     ) => {
+      if (dataSourceMode === 'demo') {
+        showToast(
+          'Practice only',
+          'Exit demo mode to edit your personal check-in history.',
+          'info'
+        );
+        return;
+      }
       const now = new Date().toISOString();
       let updatedRecord: PersonalCheckIn | null = null;
 
-      setCheckIns((prev) =>
+      setLiveCheckIns((prev) =>
         prev.map((item) => {
           if (item.id !== checkInId) return item;
           const nextConsent =
@@ -2223,7 +2348,7 @@ export const ELikasProvider: React.FC<{ children: React.ReactNode }> = ({
             includeLocationConsent: rec.includeLocationConsent,
           })
             .then(() => {
-              setCheckIns((prev) =>
+              setLiveCheckIns((prev) =>
                 prev.map((c) =>
                   c.id === rec.id ? { ...c, syncStatus: 'synced' } : c
                 )
@@ -2239,9 +2364,9 @@ export const ELikasProvider: React.FC<{ children: React.ReactNode }> = ({
             });
         }
       }
-      showToast('Check-In Updated', 'Personal history updated.', 'info');
+      showToast('Status updated', 'Personal check-in history updated.', 'info');
     },
-    [authSession.mode, isEffectivelyOffline, queueOfflineWrite, showToast]
+    [dataSourceMode, authSession.mode, isEffectivelyOffline, queueOfflineWrite, showToast]
   );
 
   const value: ELikasContextValue = {
@@ -2303,6 +2428,8 @@ export const ELikasProvider: React.FC<{ children: React.ReactNode }> = ({
     signOutUser,
     markOnboardingDone,
     setDataSourceMode,
+    enterDemoMode,
+    exitDemoMode,
     refreshLiveDisasterData,
     toggleManualOfflineMode,
     downloadOfflineCacheNow,

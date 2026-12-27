@@ -1,9 +1,117 @@
 import type {
+  CalculatedRoute,
   CivilianAlert,
+  DataSourceMode,
   EvacuationCenter,
   HazardZone,
   RoadSegment,
 } from '../types/models';
+
+export interface PublicDisasterCacheShape {
+  version: number;
+  scopeId: string;
+  dataSourceMode: DataSourceMode;
+  hasCompletedOnboarding: boolean;
+  hazards: HazardZone[];
+  centers: EvacuationCenter[];
+  roads: RoadSegment[];
+  alerts: CivilianAlert[];
+  notifiedAlertIds: string[];
+  lastLiveDataFetchedAt: string | null;
+  cachedAt: string;
+}
+
+/**
+ * Identifies any cached record originating from isolated demonstration fixtures
+ * so legacy demo caches or mixed caches can never leak fake hazards into live mode.
+ */
+export function isDemonstrationRecord(item: unknown): boolean {
+  if (!item || typeof item !== 'object') return false;
+  const rec = item as Record<string, unknown>;
+  const prov = rec.provenance as Record<string, unknown> | undefined;
+  if (
+    prov?.dataOrigin === 'demonstration' ||
+    prov?.verificationStatus === 'demonstration'
+  ) {
+    return true;
+  }
+  const id = typeof rec.id === 'string' ? rec.id : '';
+  const sourceAlertId = typeof rec.sourceAlertId === 'string' ? rec.sourceAlertId : '';
+  const advisoryRef = typeof prov?.advisoryRef === 'string' ? prov.advisoryRef : '';
+  return (
+    id.startsWith('demo_') ||
+    sourceAlertId.startsWith('DEMO-') ||
+    advisoryRef.startsWith('DEMO-')
+  );
+}
+
+export function isDemonstrationRoute(route: CalculatedRoute | null | undefined): boolean {
+  if (!route) return false;
+  return isDemonstrationRecord(route.targetCenter);
+}
+
+/**
+ * Migrates and sanitizes persisted v3 public caches without bumping STORAGE_VERSION:
+ * - Rejects legacy `dataSourceMode: 'demo'` disaster arrays so old demo hazards/alerts
+ *   never render in live mode without the demo strip.
+ * - Filters out any demonstration-provenance records from mixed live caches.
+ * - Preserves regular live records, valid settings (`hasCompletedOnboarding`, timestamps),
+ *   and leaves sensitive storage untouched.
+ */
+export function sanitizePublicDisasterCacheForLive<T extends PublicDisasterCacheShape>(
+  cache: T
+): { sanitized: T; wasMigrated: boolean } {
+  const cleanNotifiedIds = (Array.isArray(cache.notifiedAlertIds)
+    ? cache.notifiedAlertIds
+    : []
+  ).filter((id) => typeof id === 'string' && !id.startsWith('DEMO-'));
+
+  if (cache.dataSourceMode === 'demo') {
+    return {
+      wasMigrated: true,
+      sanitized: {
+        ...cache,
+        dataSourceMode: 'live',
+        hazards: [],
+        centers: [],
+        roads: [],
+        alerts: [],
+        notifiedAlertIds: cleanNotifiedIds,
+        lastLiveDataFetchedAt: null,
+      },
+    };
+  }
+
+  const rawHazards = Array.isArray(cache.hazards) ? cache.hazards : [];
+  const rawCenters = Array.isArray(cache.centers) ? cache.centers : [];
+  const rawRoads = Array.isArray(cache.roads) ? cache.roads : [];
+  const rawAlerts = Array.isArray(cache.alerts) ? cache.alerts : [];
+
+  const hazards = rawHazards.filter((h) => !isDemonstrationRecord(h));
+  const centers = rawCenters.filter((c) => !isDemonstrationRecord(c));
+  const roads = rawRoads.filter((r) => !isDemonstrationRecord(r));
+  const alerts = rawAlerts.filter((a) => !isDemonstrationRecord(a));
+
+  const wasMigrated =
+    hazards.length !== rawHazards.length ||
+    centers.length !== rawCenters.length ||
+    roads.length !== rawRoads.length ||
+    alerts.length !== rawAlerts.length ||
+    cleanNotifiedIds.length !== (cache.notifiedAlertIds?.length ?? 0);
+
+  return {
+    wasMigrated,
+    sanitized: {
+      ...cache,
+      dataSourceMode: 'live',
+      hazards,
+      centers,
+      roads,
+      alerts,
+      notifiedAlertIds: cleanNotifiedIds,
+    },
+  };
+}
 
 export function isSafeTokenTransportUrl(urlString: string): boolean {
   try {

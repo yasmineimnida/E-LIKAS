@@ -121,7 +121,6 @@ export const ELikasMap: React.FC<ELikasMapProps> = ({
   calculatedRoute,
   layers,
   isOffline,
-  isDemoMode,
   height = 400,
   onSelectCenter,
   onMapClickLocation,
@@ -225,17 +224,18 @@ export const ELikasMap: React.FC<ELikasMapProps> = ({
       roadNodes.forEach((node) => {
         if (node.elevationMeters >= 24 || node.elevationMeters <= 5) {
           const isHigh = node.elevationMeters >= 24;
-          const tag = L.divIcon({
-            className: '',
-            html: `<div class="elikas-elev-tag" style="border-color:${
-              isHigh ? '#10b981' : '#38bdf8'
-            };color:${isHigh ? '#a7f3d0' : '#bae6fd'}">${
-              isHigh ? '▲' : '▼'
-            } ${Number(node.elevationMeters)}m ${escapeHtml(node.barangay)}</div>`,
-            iconSize: [110, 20],
-            iconAnchor: [55, 10],
-          });
-          L.marker([node.lat, node.lng], { icon: tag, interactive: false }).addTo(group);
+          L.circleMarker([node.lat, node.lng], {
+            radius: 5,
+            color: '#ffffff',
+            weight: 1.5,
+            fillColor: isHigh ? COLORS.primary : '#0284c7',
+            fillOpacity: 0.9,
+          })
+            .bindTooltip(
+              `${escapeHtml(node.barangay)} · ${Number(node.elevationMeters)} m elevation`,
+              { sticky: true }
+            )
+            .addTo(group);
         }
       });
     }
@@ -309,11 +309,9 @@ export const ELikasMap: React.FC<ELikasMapProps> = ({
           const midLng = (from.lng + to.lng) / 2;
           const badge = L.divIcon({
             className: '',
-            html: `<div class="elikas-blocked-badge">✕ ${escapeHtml(
-              seg.status.replace('_', ' ').toUpperCase()
-            )}</div>`,
-            iconSize: [110, 22],
-            iconAnchor: [55, 11],
+            html: `<div class="elikas-blocked-badge">${escapeHtml(meta.label)}</div>`,
+            iconSize: [96, 22],
+            iconAnchor: [48, 11],
           });
           L.marker([midLat, midLng], { icon: badge, interactive: false }).addTo(group);
         }
@@ -324,8 +322,8 @@ export const ELikasMap: React.FC<ELikasMapProps> = ({
       const coords = calculatedRoute.polyline.map(
         (p) => [p.lat, p.lng] as [number, number]
       );
-      L.polyline(coords, { color: '#064e3b', weight: 9, opacity: 0.35 }).addTo(group);
-      L.polyline(coords, { color: '#10b981', weight: 5, opacity: 0.98 })
+      L.polyline(coords, { color: '#115e59', weight: 9, opacity: 0.28 }).addTo(group);
+      L.polyline(coords, { color: '#0f766e', weight: 5, opacity: 0.98 })
         .bindTooltip(
           `Route → ${escapeHtml(calculatedRoute.targetCenter.name)} (${Number(
             calculatedRoute.totalDistanceKm
@@ -339,18 +337,17 @@ export const ELikasMap: React.FC<ELikasMapProps> = ({
       centers.forEach((center) => {
         const statusMeta = SHELTER_STATUS_META[center.operationalStatus];
         const isRecommended = calculatedRoute?.targetCenter.id === center.id;
-        const bg = isRecommended ? '#059669' : statusMeta.color;
+        const bg = isRecommended ? '#0f766e' : statusMeta.color;
         const capacityLine = formatCapacityDisplay(center);
         const shortLabel = escapeHtml(center.name.split(' ').slice(0, 3).join(' '));
 
         const icon = L.divIcon({
           className: '',
           html: `<div class="elikas-center-pin" style="background:${bg};">
-            <span>${isRecommended ? '★' : '⌂'}</span>
             <span>${shortLabel}</span>
           </div>`,
-          iconSize: [165, 28],
-          iconAnchor: [82, 14],
+          iconSize: [158, 28],
+          iconAnchor: [79, 14],
         });
 
         const marker = L.marker([center.lat, center.lng], { icon });
@@ -417,18 +414,12 @@ export const ELikasMap: React.FC<ELikasMapProps> = ({
             {
               backgroundColor: isOffline
                 ? COLORS.offlineAccent
-                : isDemoMode
-                ? COLORS.demoAccent
                 : COLORS.safeBright,
             },
           ]}
         />
         <Text style={styles.legendText}>
-          {isOffline
-            ? 'OFFLINE LOCAL VECTOR MAP'
-            : isDemoMode
-            ? 'OPENSTREETMAP + DEMO DATA'
-            : 'OPENSTREETMAP • CAMARINES NORTE'}
+          {isOffline ? 'Offline vector map' : 'OpenStreetMap · Camarines Norte'}
         </Text>
       </View>
     </View>
@@ -438,12 +429,10 @@ export const ELikasMap: React.FC<ELikasMapProps> = ({
 const styles = StyleSheet.create({
   wrapper: {
     width: '100%',
-    borderRadius: 14,
+    borderRadius: 18,
     overflow: 'hidden',
-    borderWidth: 1,
-    borderColor: COLORS.border,
     position: 'relative',
-    backgroundColor: '#0d1b2a',
+    backgroundColor: '#0F1B2D',
   },
   legendBadge: {
     position: 'absolute',
@@ -452,12 +441,12 @@ const styles = StyleSheet.create({
     zIndex: 999,
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(11, 31, 58, 0.9)',
-    paddingHorizontal: 10,
-    paddingVertical: 5,
+    backgroundColor: 'rgba(15, 27, 45, 0.84)',
+    paddingHorizontal: 11,
+    paddingVertical: 6,
     borderRadius: 999,
     gap: 6,
   },
-  statusDot: { width: 8, height: 8, borderRadius: 4 },
-  legendText: { color: '#F8FAFC', fontSize: 10, fontWeight: '700', letterSpacing: 0.4 },
+  statusDot: { width: 7, height: 7, borderRadius: 4 },
+  legendText: { color: '#F8FAFC', fontSize: 11, fontWeight: '600' },
 });

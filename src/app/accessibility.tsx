@@ -31,8 +31,6 @@ const ALL_NEEDS: AccessibilityNeed[] = [
 
 /**
  * Screen 15: Accessibility Settings
- * Adapts typography, high contrast borders, large touch targets, and shelter
- * accessibility ranking for elderly users and persons with disabilities.
  */
 export default function AccessibilitySettingsScreen() {
   const { profile, updateCivilianProfile } = useELikas();
@@ -55,44 +53,44 @@ export default function AccessibilitySettingsScreen() {
     <ScrollView style={styles.page} contentContainerStyle={styles.content}>
       <SectionCard accessibilityPrefs={prefs} style={{ gap: 12 }}>
         <Text style={[styles.title, { fontSize: scaledFont(18, prefs) }]}>
-          Interface Accessibility Controls
+          Display &amp; readability
         </Text>
         <Text style={[styles.subText, { fontSize: scaledFont(13, prefs) }]}>
-          Changes apply immediately across dashboards, evacuation directions, and emergency buttons.
+          Changes apply right away across routes, alerts, and quick actions.
         </Text>
 
         {(
           [
-            ['largeText', 'Large Emergency Text (+22%)', 'Enlarges headlines, directions, and status indicators.'],
-            ['highContrast', 'High-Contrast Card Outlines', 'Adds strong high-contrast navy borders for outdoor visibility.'],
-            ['largeTouchTargets', 'Extra-Large Touch Buttons', 'Increases primary action button height for easier tapping.'],
-            ['simplifiedNavigation', 'Simplified Evacuation Guidance', 'Highlights core turn-by-turn directions cleanly.'],
+            ['largeText', 'Larger text', 'Increases text size by 22% across headings and directions.'],
+            ['highContrast', 'High-contrast borders', 'Strengthens card outlines for outdoor sunlight readability.'],
+            ['largeTouchTargets', 'Extra-large buttons', 'Increases primary button height for easier tapping.'],
+            ['simplifiedNavigation', 'Simplified route layout', 'Keeps turn-by-turn steps concise and easy to scan.'],
           ] as [keyof AccessibilityPreferences, string, string][]
         ).map(([key, title, desc]) => (
           <View key={key} style={styles.toggleRow}>
             <View style={{ flex: 1 }}>
-              <Text style={[styles.rowTitle, { fontSize: scaledFont(14, prefs) }]}>
+              <Text style={[styles.rowTitle, { fontSize: scaledFont(15, prefs) }]}>
                 {title}
               </Text>
-              <Text style={[styles.subText, { fontSize: scaledFont(12, prefs) }]}>
+              <Text style={[styles.subText, { fontSize: scaledFont(13, prefs) }]}>
                 {desc}
               </Text>
             </View>
             <Switch
               value={prefs[key]}
               onValueChange={(v) => setPref(key, v)}
-              trackColor={{ false: COLORS.borderStrong, true: COLORS.violet }}
+              trackColor={{ false: COLORS.borderStrong, true: COLORS.primary }}
             />
           </View>
         ))}
       </SectionCard>
 
-      <SectionCard accessibilityPrefs={prefs} style={{ gap: 10 }}>
-        <Text style={[styles.title, { fontSize: scaledFont(16, prefs) }]}>
-          Evacuation Routing Accessibility Profile
+      <SectionCard accessibilityPrefs={prefs} style={{ gap: 12 }}>
+        <Text style={[styles.title, { fontSize: scaledFont(17, prefs) }]}>
+          Shelter accessibility preferences
         </Text>
         <Text style={styles.subText}>
-          Selected categories prioritize evacuation centers with ramps, medical desks, prenatal support, and paved accessible roads.
+          Selected needs help prioritize shelters with ramps, medical areas, prenatal support, and paved corridors.
         </Text>
         <View style={styles.chipWrap}>
           {ALL_NEEDS.map((flag) => {
@@ -103,13 +101,7 @@ export default function AccessibilitySettingsScreen() {
                 style={[styles.chip, on && styles.chipOn]}
                 onPress={() => toggleNeed(flag)}
               >
-                <Text
-                  style={[
-                    styles.chipText,
-                    on && { color: COLORS.violet, fontWeight: '800' },
-                  ]}
-                >
-                  {on ? '✓ ' : ''}
+                <Text style={[styles.chipText, on && styles.chipTextOn]}>
                   {ACCESSIBILITY_NEED_LABELS[flag]}
                 </Text>
               </TouchableOpacity>
@@ -123,29 +115,36 @@ export default function AccessibilitySettingsScreen() {
 
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: COLORS.bg },
-  content: { padding: SPACING.md, paddingBottom: 40, gap: 12, maxWidth: 740, width: '100%', alignSelf: 'center' },
-  title: { fontWeight: '900', color: COLORS.textPrimary },
-  subText: { fontSize: 12, color: COLORS.textSecondary, lineHeight: 17 },
+  content: {
+    padding: SPACING.lg,
+    paddingBottom: 40,
+    gap: 14,
+    maxWidth: 740,
+    width: '100%',
+    alignSelf: 'center',
+  },
+  title: { fontWeight: '700', color: COLORS.textPrimary },
+  subText: { fontSize: 13, color: COLORS.textSecondary, lineHeight: 19 },
   toggleRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
     backgroundColor: COLORS.surfaceMuted,
-    padding: 12,
+    padding: 14,
     borderRadius: RADIUS.md,
-    borderWidth: 1,
-    borderColor: COLORS.border,
   },
-  rowTitle: { fontWeight: '800', color: COLORS.textPrimary },
+  rowTitle: { fontWeight: '600', color: COLORS.textPrimary },
   chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   chip: {
-    paddingHorizontal: 10,
-    paddingVertical: 8,
+    minHeight: 38,
+    paddingHorizontal: 13,
     borderRadius: RADIUS.sm,
     borderWidth: 1,
     borderColor: COLORS.border,
     backgroundColor: COLORS.surfaceMuted,
+    justifyContent: 'center',
   },
-  chipOn: { backgroundColor: COLORS.violetBg, borderColor: COLORS.violet },
-  chipText: { fontSize: 12, color: COLORS.textPrimary },
+  chipOn: { backgroundColor: COLORS.primarySoft, borderColor: COLORS.primary },
+  chipText: { fontSize: 13, color: COLORS.textPrimary },
+  chipTextOn: { color: COLORS.primaryDark, fontWeight: '600' },
 });

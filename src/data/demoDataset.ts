@@ -29,7 +29,7 @@ function demoProvenance(
   const ts = freshDemoTimestamps(nowMs);
   return {
     dataOrigin: 'demonstration',
-    sourceName: `${sourceLabel} (Demonstration Sample)`,
+    sourceName: `${sourceLabel} (Sample)`,
     sourceUrl: null,
     advisoryRef: ref,
     issuedAt: ts.issuedAt,
@@ -67,8 +67,8 @@ export function buildDemoEvacuationCenters(nowMs: number = Date.now()): Evacuati
         cleanWater: true,
       },
       contactNumber: null,
-      notes: 'Demonstration sample center with accessible facilities.',
-      provenance: demoProvenance('Camarines Norte Sample Shelter Registry', 'DEMO-EC-01'),
+      notes: 'Indoor sports facility with accessible entrances and backup power.',
+      provenance: demoProvenance('Camarines Norte Shelter Registry', 'DEMO-EC-01', nowMs),
     },
     {
       id: 'ec_capitol_grounds',
@@ -95,8 +95,8 @@ export function buildDemoEvacuationCenters(nowMs: number = Date.now()): Evacuati
         cleanWater: true,
       },
       contactNumber: null,
-      notes: 'Open assembly ground demonstrating honest "Capacity information unavailable" handling.',
-      provenance: demoProvenance('Camarines Norte Sample Shelter Registry', 'DEMO-EC-02'),
+      notes: 'Open civic assembly lawn; live capacity figures are not currently reported.',
+      provenance: demoProvenance('Camarines Norte Shelter Registry', 'DEMO-EC-02', nowMs),
     },
     {
       id: 'ec_lagon_hub',
@@ -123,8 +123,8 @@ export function buildDemoEvacuationCenters(nowMs: number = Date.now()): Evacuati
         cleanWater: true,
       },
       contactNumber: null,
-      notes: 'Demonstration inland elevated evacuation hub.',
-      provenance: demoProvenance('Camarines Norte Sample Shelter Registry', 'DEMO-EC-03'),
+      notes: 'Elevated inland evacuation hub along Maharlika Highway.',
+      provenance: demoProvenance('Camarines Norte Shelter Registry', 'DEMO-EC-03', nowMs),
     },
     {
       id: 'ec_calasgasan_upland',
@@ -151,8 +151,8 @@ export function buildDemoEvacuationCenters(nowMs: number = Date.now()): Evacuati
         cleanWater: true,
       },
       contactNumber: null,
-      notes: 'High-elevation sample center with unknown capacity.',
-      provenance: demoProvenance('Camarines Norte Sample Shelter Registry', 'DEMO-EC-04'),
+      notes: 'High-elevation upland complex; live capacity figures are not currently reported.',
+      provenance: demoProvenance('Camarines Norte Shelter Registry', 'DEMO-EC-04', nowMs),
     },
     {
       id: 'ec_daet_central_school',
@@ -179,8 +179,8 @@ export function buildDemoEvacuationCenters(nowMs: number = Date.now()): Evacuati
         cleanWater: true,
       },
       contactNumber: null,
-      notes: 'Demonstration sample showing a verified FULL center (0 available).',
-      provenance: demoProvenance('Camarines Norte Sample Shelter Registry', 'DEMO-EC-05'),
+      notes: 'Central school facility currently at full capacity.',
+      provenance: demoProvenance('Camarines Norte Shelter Registry', 'DEMO-EC-05', nowMs),
     },
     {
       id: 'ec_basud_gym',
@@ -207,8 +207,8 @@ export function buildDemoEvacuationCenters(nowMs: number = Date.now()): Evacuati
         cleanWater: true,
       },
       contactNumber: null,
-      notes: 'Demonstration highland municipal shelter south of Daet.',
-      provenance: demoProvenance('Camarines Norte Sample Shelter Registry', 'DEMO-EC-06'),
+      notes: 'Highland municipal shelter south of Daet.',
+      provenance: demoProvenance('Camarines Norte Shelter Registry', 'DEMO-EC-06', nowMs),
     },
     {
       id: 'ec_talisay_civic',
@@ -235,8 +235,8 @@ export function buildDemoEvacuationCenters(nowMs: number = Date.now()): Evacuati
         cleanWater: true,
       },
       contactNumber: null,
-      notes: 'Demonstration shelter serving Talisay and Vinzons.',
-      provenance: demoProvenance('Camarines Norte Sample Shelter Registry', 'DEMO-EC-07'),
+      notes: 'Civic shelter serving Talisay and nearby barangays.',
+      provenance: demoProvenance('Camarines Norte Shelter Registry', 'DEMO-EC-07', nowMs),
     },
     {
       id: 'ec_mercedes_court',
@@ -263,8 +263,8 @@ export function buildDemoEvacuationCenters(nowMs: number = Date.now()): Evacuati
         cleanWater: false,
       },
       contactNumber: null,
-      notes: 'Demonstration sample showing a CLOSED low-lying coastal facility.',
-      provenance: demoProvenance('Camarines Norte Sample Shelter Registry', 'DEMO-EC-08'),
+      notes: 'Low-lying coastal facility currently closed.',
+      provenance: demoProvenance('Camarines Norte Shelter Registry', 'DEMO-EC-08', nowMs),
     },
   ];
 }
@@ -273,7 +273,7 @@ export function buildDemoHazardZones(nowMs: number = Date.now()): HazardZone[] {
   return [
     {
       id: 'demo_hz_daet_river',
-      name: '[DEMO] Daet River Lowland Flood Zone',
+      name: 'Daet River lowland flood zone',
       type: 'flood',
       severity: 'critical',
       center: { lat: 14.1195, lng: 122.9625 },
@@ -281,65 +281,65 @@ export function buildDemoHazardZones(nowMs: number = Date.now()): HazardZone[] {
       municipality: 'Daet',
       affectedBarangays: ['Gahonon', 'Poblacion (Brgy. I–VIII)', 'Borabod'],
       description:
-        'Demonstration flood zone near Daet River Bridge simulating heavy rainfall overflow.',
+        'Sample flood zone near Daet River Bridge simulating heavy rainfall overflow.',
       precautionaryActions: [
         'Avoid low-lying riverbank crossings and floodwater.',
         'Move inland toward elevated evacuation centers.',
         'Monitor official PAGASA advisories directly.',
       ],
       isOfficialAdvisory: false,
-      provenance: demoProvenance('PAGASA Rainfall Sample', 'DEMO-PAGASA-FL-01', nowMs),
+      provenance: demoProvenance('PAGASA Rainfall', 'DEMO-PAGASA-FL-01', nowMs),
     },
     {
       id: 'demo_hz_bagasbas_surge',
-      name: '[DEMO] Bagasbas Coastal Storm Surge Belt',
+      name: 'Bagasbas coastal storm surge belt',
       type: 'storm_surge',
       severity: 'high',
       center: { lat: 14.1342, lng: 122.9865 },
       radiusMeters: 1050,
       municipality: 'Daet',
       affectedBarangays: ['Bagasbas', 'San Roque'],
-      description: 'Demonstration coastal surge hazard layer along Bagasbas shoreline.',
+      description: 'Sample coastal surge layer along Bagasbas shoreline.',
       precautionaryActions: [
         'Evacuate coastal barangays before high tide.',
         'Prepare emergency go-bag, medicines, and dry documents.',
       ],
       isOfficialAdvisory: false,
-      provenance: demoProvenance('PAGASA Storm Surge Sample', 'DEMO-PAGASA-SS-02', nowMs),
+      provenance: demoProvenance('PAGASA Storm Surge', 'DEMO-PAGASA-SS-02', nowMs),
     },
     {
       id: 'demo_hz_market_fire',
-      name: '[DEMO] Downtown Commercial Fire-Risk Area',
+      name: 'Downtown commercial fire-risk area',
       type: 'fire',
       severity: 'moderate',
       center: { lat: 14.1156, lng: 122.9592 },
       radiusMeters: 240,
       municipality: 'Daet',
       affectedBarangays: ['Poblacion (Brgy. I–VIII)'],
-      description: 'Demonstration high-density commercial fire hazard layer.',
+      description: 'Sample high-density commercial fire hazard area.',
       precautionaryActions: [
         'Keep clear of smoke plumes and dense alleyways.',
         'Proceed upwind to open safe grounds.',
       ],
       isOfficialAdvisory: false,
-      provenance: demoProvenance('Local Hazard Reference Sample', 'DEMO-FIRE-03', nowMs),
+      provenance: demoProvenance('Local Hazard Reference', 'DEMO-FIRE-03', nowMs),
     },
     {
       id: 'demo_hz_heat_pocket',
-      name: '[DEMO] Urban Extreme Heat Index Area',
+      name: 'Urban extreme heat index area',
       type: 'heat',
       severity: 'advisory',
       center: { lat: 14.1135, lng: 122.9525 },
       radiusMeters: 420,
       municipality: 'Daet',
       affectedBarangays: ['Poblacion (Brgy. I–VIII)', 'Magang'],
-      description: 'Demonstration extreme heat index hazard layer.',
+      description: 'Sample extreme heat index hazard layer.',
       precautionaryActions: [
         'Hydrate regularly and limit outdoor exposure between 11 AM and 3 PM.',
         'Check on elderly family members and infants.',
       ],
       isOfficialAdvisory: false,
-      provenance: demoProvenance('PAGASA Heat Index Sample', 'DEMO-HEAT-04', nowMs),
+      provenance: demoProvenance('PAGASA Heat Index', 'DEMO-HEAT-04', nowMs),
     },
   ];
 }
@@ -349,9 +349,9 @@ export function buildDemoAlerts(nowMs: number = Date.now()): CivilianAlert[] {
     {
       id: 'demo_alert_1',
       sourceAlertId: 'DEMO-PAGASA-001',
-      title: '[DEMO] Heavy Rainfall & Flood Advisory — Daet River Basin',
+      title: 'Heavy rainfall & flood advisory — Daet River basin',
       message:
-        'Demonstration alert only: Simulated heavy rainfall along Daet River low-lying areas. Use this sample to inspect radius filtering, route hazard avoidance, and offline caching.',
+        'Simulated heavy rainfall along low-lying Daet River crossings. Sample alert for exploring radius filtering, hazard-avoiding routes, and offline readiness.',
       category: 'flood',
       severity: 'critical',
       disasterType: 'flood',
@@ -361,17 +361,17 @@ export function buildDemoAlerts(nowMs: number = Date.now()): CivilianAlert[] {
       center: { lat: 14.1195, lng: 122.9625 },
       radiusKm: 4.5,
       recommendedAction:
-        'Review safest inland evacuation route to an elevated shelter and prepare emergency go-bag.',
+        'Follow the inland route toward an elevated shelter and keep your go-bag ready.',
       isOfficialAdvisory: false,
-      provenance: demoProvenance('PAGASA Bicol Sample', 'DEMO-PAGASA-001', nowMs),
+      provenance: demoProvenance('PAGASA Bicol', 'DEMO-PAGASA-001', nowMs),
       read: false,
     },
     {
       id: 'demo_alert_2',
       sourceAlertId: 'DEMO-NDRRMC-002',
-      title: '[DEMO] Coastal Storm Surge Watch — Bagasbas & Mercedes',
+      title: 'Coastal storm surge watch — Bagasbas & Mercedes',
       message:
-        'Demonstration alert only: Simulated coastal surge advisory. Residents near the shoreline should review elevated inland destinations.',
+        'Simulated coastal surge watch. Residents near the shoreline should review elevated inland evacuation shelters.',
       category: 'evacuation_advisory',
       severity: 'warning',
       disasterType: 'storm_surge',
@@ -381,17 +381,17 @@ export function buildDemoAlerts(nowMs: number = Date.now()): CivilianAlert[] {
       center: { lat: 14.1342, lng: 122.9865 },
       radiusKm: 6.0,
       recommendedAction:
-        'Avoid coastal roads; review inland centers such as Lag-on Hub or Calasgasan Upland Complex.',
+        'Avoid coastal roads and review inland shelters such as Lag-on Hub or Calasgasan Upland Complex.',
       isOfficialAdvisory: false,
-      provenance: demoProvenance('NDRRMC / PAGASA Sample', 'DEMO-NDRRMC-002', nowMs),
+      provenance: demoProvenance('NDRRMC / PAGASA', 'DEMO-NDRRMC-002', nowMs),
       read: false,
     },
     {
       id: 'demo_alert_3',
       sourceAlertId: 'DEMO-PHIVOLCS-003',
-      title: '[DEMO] Earthquake Preparedness Bulletin — Bicol Segment',
+      title: 'Earthquake preparedness bulletin — Bicol segment',
       message:
-        'Demonstration sample illustrating how e-Likas switches destination recommendations to open assembly areas during seismic events.',
+        'Sample bulletin illustrating how evacuation routes switch to open assembly grounds during seismic events.',
       category: 'earthquake',
       severity: 'info',
       disasterType: 'earthquake',
@@ -401,9 +401,9 @@ export function buildDemoAlerts(nowMs: number = Date.now()): CivilianAlert[] {
       center: { lat: 14.1225, lng: 122.9485 },
       radiusKm: 15.0,
       recommendedAction:
-        'Drop, Cover, and Hold during shaking; evacuate afterward to wide open assembly areas away from bridges.',
+        'Drop, cover, and hold during shaking; move afterward to open assembly areas away from bridges.',
       isOfficialAdvisory: false,
-      provenance: demoProvenance('PHIVOLCS Sample', 'DEMO-PHIVOLCS-003', nowMs),
+      provenance: demoProvenance('PHIVOLCS', 'DEMO-PHIVOLCS-003', nowMs),
       read: true,
     },
   ];
@@ -414,13 +414,13 @@ export function buildDemoRoadSegments(
   nowMs: number = Date.now()
 ): RoadSegment[] {
   return baseSegments.map((seg) => {
-    const demoProv = demoProvenance('Camarines Norte Sample Road Layer', `DEMO-RD-${seg.id}`, nowMs);
+    const demoProv = demoProvenance('Camarines Norte Road Layer', `DEMO-RD-${seg.id}`, nowMs);
     if (seg.id === 'r_bagasbas_blvd') {
       return {
         ...seg,
         status: 'congested',
         floodDepthCm: 10,
-        conditionNote: '[DEMO] Slow coastal traffic',
+        conditionNote: 'Slow coastal traffic (sample)',
         provenance: demoProv,
       };
     }
@@ -428,7 +428,7 @@ export function buildDemoRoadSegments(
       ...seg,
       status: 'passable',
       floodDepthCm: 0,
-      conditionNote: '[DEMO] Simulated passable corridor',
+      conditionNote: 'Passable corridor (sample)',
       provenance: demoProv,
     };
   });
@@ -441,22 +441,22 @@ export function createDemoInterceptingHazard(
   const now = Date.now();
   return {
     id: `demo_hz_dynamic_${now}`,
-    name: `[DEMO] Newly Detected Flood Hazard on ${roadName}`,
+    name: `New flood hazard on ${roadName}`,
     type: 'flood',
     severity: 'critical',
     center: point,
     radiusMeters: 420,
     municipality: 'Daet',
-    affectedBarangays: ['Active Route Corridor'],
-    description: `Demonstration hazard placed along ${roadName} to verify route monitoring and recalculation.`,
+    affectedBarangays: ['Active route corridor'],
+    description: `Sample flood hazard placed along ${roadName} to preview route monitoring and recalculation.`,
     precautionaryActions: [
       'Avoid the flagged road segment.',
-      'Follow the recalculated inland alternative route.',
+      'Follow the recalculated inland route.',
     ],
     isOfficialAdvisory: false,
     provenance: {
       dataOrigin: 'demonstration',
-      sourceName: 'Demonstration Route-Recalculation Scenario',
+      sourceName: 'Route recalculation scenario (Sample)',
       sourceUrl: null,
       advisoryRef: `DEMO-REROUTE-${String(now).slice(-4)}`,
       issuedAt: new Date(now).toISOString(),

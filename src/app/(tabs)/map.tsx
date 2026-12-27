@@ -11,7 +11,7 @@ import {
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { ELikasMap } from '../../components/ELikasMap';
-import { Badge, SafetyDisclaimerCard, SectionCard } from '../../components/CommonUI';
+import { SafetyDisclaimerCard, SectionCard } from '../../components/CommonUI';
 import { useELikas } from '../../context/ELikasContext';
 import { BARANGAY_REFERENCE_POINTS } from '../../data/camarinesNorteReference';
 import {
@@ -21,6 +21,7 @@ import {
   RADIUS,
   scaledFont,
   SPACING,
+  touchMinHeight,
 } from '../../theme/tokens';
 import type { DisasterType, MapLayerVisibility } from '../../types/models';
 
@@ -36,15 +37,15 @@ const DISASTER_OPTIONS: DisasterType[] = [
 const LAYER_CHIPS: { key: keyof MapLayerVisibility; label: string }[] = [
   { key: 'hazards', label: 'Hazards' },
   { key: 'terrain', label: 'Terrain' },
-  { key: 'roads', label: 'Road Graph' },
+  { key: 'roads', label: 'Roads' },
   { key: 'centers', label: 'Shelters' },
-  { key: 'route', label: 'Safe Route' },
+  { key: 'route', label: 'Route' },
 ];
 
 /**
- * Screen 6: Interactive AI Geo-Mapping Screen
- * Explicitly distinguishes deterministic graph routing from optional server-side AI interpretation,
- * handles GPS denied without fabricating coordinates, and rejects out-of-coverage routes honestly.
+ * Screen 6: Interactive Evacuation Map
+ * Deterministic hazard-avoiding graph routing with separate optional AI summary,
+ * honest GPS/coverage handling, and a clean sample route-update preview in demo mode.
  */
 export default function InteractiveMapScreen() {
   const router = useRouter();
@@ -81,6 +82,7 @@ export default function InteractiveMapScreen() {
 
   const [showManualPicker, setShowManualPicker] = useState(false);
   const prefs = profile.accessibilityPrefs;
+  const minH = touchMinHeight(prefs);
   const disasterMeta = DISASTER_META[activeDisasterType];
 
   return (
@@ -88,77 +90,104 @@ export default function InteractiveMapScreen() {
       style={styles.page}
       contentContainerStyle={[styles.content, isWide && styles.contentWide]}
     >
-      {/* Route Recalculation Alert Trigger */}
+      {/* Route Update Alert Banner */}
       {routeChangeAssessment && routeChangeAssessment.status !== 'unchanged' && (
         <TouchableOpacity
           style={styles.recalcAlert}
           onPress={() => router.push('/route-alert')}
+          activeOpacity={0.9}
         >
-          <Ionicons name="git-branch" size={20} color="#FFFFFF" />
-          <View style={{ flex: 1 }}>
+          <Ionicons name="git-branch-outline" size={20} color="#FFFFFF" />
+          <View style={styles.flexText}>
             <Text style={styles.recalcTitle}>
               {routeChangeAssessment.status === 'no_safe_alternative'
-                ? 'ROUTE UNSAFE — NO CONFIRMED ALTERNATIVE'
-                : 'ROUTE RECALCULATED — TAP TO REVIEW'}
+                ? 'Route flagged — no confirmed alternative'
+                : 'Updated route ready — tap to review'}
             </Text>
-            <Text style={styles.recalcSub}>{routeChangeAssessment.reasons[0]}</Text>
+            <Text style={styles.recalcSub} numberOfLines={2}>
+              {routeChangeAssessment.reasons[0]}
+            </Text>
           </View>
           <Ionicons name="chevron-forward" size={18} color="#FFFFFF" />
         </TouchableOpacity>
       )}
 
       {/* Disaster Context Selector */}
-      <SectionCard accessibilityPrefs={prefs} style={{ padding: 12, gap: 8 }}>
+      <SectionCard accessibilityPrefs={prefs} style={styles.contextCard}>
         <View style={styles.rowBetween}>
-          <Text style={[styles.sectionTitle, { fontSize: scaledFont(13, prefs) }]}>
-            Evacuation Disaster Context
+          <Text style={[styles.sectionTitle, { fontSize: scaledFont(14, prefs) }]}>
+            Hazard scenario
           </Text>
           {dataSourceMode === 'demo' && activeRoute && (
             <TouchableOpacity
-              style={styles.demoTriggerBtn}
+              style={styles.previewBtn}
               onPress={simulateDemoRouteHazard}
             >
-              <Ionicons name="flask" size={13} color="#FFFFFF" />
-              <Text style={styles.demoTriggerText}>Demo: Inject Route Hazard</Text>
+              <Ionicons name="git-branch-outline" size={15} color={COLORS.primaryDark} />
+              <Text style={styles.previewBtnText}>Preview route update</Text>
             </TouchableOpacity>
           )}
         </View>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.pillRow}
+        >
           {DISASTER_OPTIONS.map((type) => {
             const meta = DISASTER_META[type];
             const active = type === activeDisasterType;
             return (
               <TouchableOpacity
                 key={type}
-                style={[
-                  styles.pill,
-                  active && { backgroundColor: meta.color, borderColor: meta.color },
-                ]}
+                style={[styles.pill, active && styles.pillActive]}
                 onPress={() => {
                   setPreferredCenterId(null);
                   setActiveDisasterType(type);
                 }}
               >
-                <Text
-                  style={[
-                    styles.pillText,
-                    active && { color: '#FFFFFF', fontWeight: '800' },
-                  ]}
-                >
+                <Text style={[styles.pillText, active && styles.pillTextActive]}>
                   {meta.label}
                 </Text>
               </TouchableOpacity>
             );
           })}
         </ScrollView>
+
         <Text style={styles.guidanceText}>{disasterMeta.guidance}</Text>
       </SectionCard>
 
       <View style={[styles.split, isWide && styles.splitWide]}>
-        {/* Left: Interactive Map & Location Controls */}
-        <View style={{ flex: isWide ? 1.35 : undefined, gap: 10 }}>
+        {/* Left: Interactive Map & Origin Controls */}
+        <View style={isWide ? styles.mapColWide : styles.mapCol}>
           <View style={styles.toolbar}>
             <View style={styles.rowGap}>
+              <TouchableOpacity style={styles.toolBtn} onPress={requestDeviceGps}>
+                <Ionicons name="locate-outline" size={16} color={COLORS.primary} />
+                <Text style={styles.toolBtnText}>Use GPS</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.toolBtn}
+                onPress={() => setShowManualPicker((v) => !v)}
+              >
+                <Ionicons name="pin-outline" size={16} color={COLORS.textPrimary} />
+                <Text style={styles.toolBtnText}>
+                  {dataSourceMode === 'demo' ? 'Sample origin' : 'Pick origin'}
+                </Text>
+              </TouchableOpacity>
+              {currentLocation && (
+                <TouchableOpacity style={styles.toolBtn} onPress={clearLocationFix}>
+                  <Ionicons name="close-outline" size={16} color={COLORS.textSecondary} />
+                  <Text style={styles.toolBtnText}>Clear</Text>
+                </TouchableOpacity>
+              )}
+            </View>
+
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.layerRow}
+            >
               {LAYER_CHIPS.map((c) => (
                 <TouchableOpacity
                   key={c.key}
@@ -168,39 +197,20 @@ export default function InteractiveMapScreen() {
                   <Text
                     style={[
                       styles.layerText,
-                      mapLayers[c.key] && { color: '#FFFFFF' },
+                      mapLayers[c.key] && styles.layerTextOn,
                     ]}
                   >
                     {c.label}
                   </Text>
                 </TouchableOpacity>
               ))}
-            </View>
-            <View style={styles.rowGap}>
-              <TouchableOpacity style={styles.toolBtn} onPress={requestDeviceGps}>
-                <Ionicons name="locate" size={14} color={COLORS.info} />
-                <Text style={styles.toolBtnText}>Device GPS</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={styles.toolBtn}
-                onPress={() => setShowManualPicker((v) => !v)}
-              >
-                <Ionicons name="pin" size={14} color={COLORS.navy900} />
-                <Text style={styles.toolBtnText}>Manual Planning Pin</Text>
-              </TouchableOpacity>
-              {currentLocation && (
-                <TouchableOpacity style={styles.toolBtn} onPress={clearLocationFix}>
-                  <Ionicons name="close-circle-outline" size={14} color={COLORS.danger} />
-                  <Text style={styles.toolBtnText}>Clear</Text>
-                </TouchableOpacity>
-              )}
-            </View>
+            </ScrollView>
           </View>
 
           {showManualPicker && (
-            <SectionCard style={{ padding: 10, gap: 8 }}>
+            <SectionCard style={styles.pickerCard}>
               <Text style={styles.pickerNote}>
-                Select a Camarines Norte planning reference (or tap on the map). Manual points are used for evacuation planning only and are never shared as live GPS:
+                Choose a starting point (or tap anywhere on the map). Manual pins are for route planning only and are never shared as live GPS.
               </Text>
               <View style={styles.pickerGrid}>
                 {BARANGAY_REFERENCE_POINTS.map((p) => (
@@ -208,102 +218,123 @@ export default function InteractiveMapScreen() {
                     key={p.id}
                     style={styles.pickerItem}
                     onPress={() => {
-                      setManualReferenceLocation({ lat: p.lat, lng: p.lng }, p.label);
+                      setManualReferenceLocation(
+                        { lat: p.lat, lng: p.lng },
+                        dataSourceMode === 'demo' ? `${p.label} (Sample origin)` : p.label
+                      );
                       setShowManualPicker(false);
                     }}
                   >
                     <Text style={styles.pickerTitle}>{p.label}</Text>
-                    <Text style={styles.pickerCoord}>
-                      {p.lat.toFixed(4)}, {p.lng.toFixed(4)}
-                    </Text>
                   </TouchableOpacity>
                 ))}
               </View>
             </SectionCard>
           )}
 
-          <ELikasMap
-            userLocation={currentLocation}
-            userLocationLabel={currentLocation?.label}
-            roadNodes={roadNodes}
-            roadSegments={roadSegments}
-            hazards={hazards}
-            centers={centers}
-            calculatedRoute={activeRoute}
-            layers={mapLayers}
-            isOffline={isEffectivelyOffline}
-            isDemoMode={dataSourceMode === 'demo'}
-            height={isWide ? 500 : 340}
-            onSelectCenter={(id) => setPreferredCenterId(id)}
-            onMapClickLocation={(pt) =>
-              setManualReferenceLocation(pt, 'Map Planning Pin')
-            }
-          />
+          <View style={styles.mapFrame}>
+            <ELikasMap
+              userLocation={currentLocation}
+              userLocationLabel={currentLocation?.label}
+              roadNodes={roadNodes}
+              roadSegments={roadSegments}
+              hazards={hazards}
+              centers={centers}
+              calculatedRoute={activeRoute}
+              layers={mapLayers}
+              isOffline={isEffectivelyOffline}
+              isDemoMode={dataSourceMode === 'demo'}
+              height={isWide ? 520 : 340}
+              onSelectCenter={(id) => setPreferredCenterId(id)}
+              onMapClickLocation={(pt) =>
+                setManualReferenceLocation(
+                  pt,
+                  dataSourceMode === 'demo' ? 'Map pin (Sample origin)' : 'Map planning pin'
+                )
+              }
+            />
+          </View>
         </View>
 
-        {/* Right: Deterministic Routing Result + Separate Optional AI Advisory */}
-        <View style={{ flex: isWide ? 1 : undefined, gap: 12 }}>
+        {/* Right: Deterministic Route Details + Optional AI Interpretation */}
+        <View style={isWide ? styles.detailColWide : styles.detailCol}>
           {routeOutcome.status === 'route_found' ? (
-            <SectionCard accessibilityPrefs={prefs} style={{ gap: 10 }}>
+            <SectionCard accessibilityPrefs={prefs} style={{ gap: 12 }}>
               <View style={styles.rowBetween}>
-                <Badge
-                  label="DETERMINISTIC GRAPH ROUTE"
-                  color={COLORS.safe}
-                  bg={COLORS.safeBg}
-                />
-                <Badge
-                  label={`Risk: ${routeOutcome.route.riskLevel.toUpperCase()}`}
-                  color={
-                    routeOutcome.route.riskLevel === 'low'
-                      ? COLORS.safe
+                <Text style={styles.subtleKicker}>Recommended route</Text>
+                <View style={styles.riskRow}>
+                  <View
+                    style={[
+                      styles.riskDot,
+                      {
+                        backgroundColor:
+                          routeOutcome.route.riskLevel === 'low'
+                            ? COLORS.safe
+                            : routeOutcome.route.riskLevel === 'high'
+                            ? COLORS.danger
+                            : COLORS.warning,
+                      },
+                    ]}
+                  />
+                  <Text
+                    style={[
+                      styles.riskLabel,
+                      {
+                        color:
+                          routeOutcome.route.riskLevel === 'low'
+                            ? COLORS.safe
+                            : routeOutcome.route.riskLevel === 'high'
+                            ? COLORS.danger
+                            : COLORS.warning,
+                      },
+                    ]}
+                  >
+                    {routeOutcome.route.riskLevel === 'low'
+                      ? 'Low risk'
+                      : routeOutcome.route.riskLevel === 'moderate'
+                      ? 'Moderate risk'
                       : routeOutcome.route.riskLevel === 'high'
-                      ? COLORS.danger
-                      : COLORS.warning
-                  }
-                  bg={
-                    routeOutcome.route.riskLevel === 'low'
-                      ? COLORS.safeBg
-                      : routeOutcome.route.riskLevel === 'high'
-                      ? COLORS.dangerBg
-                      : COLORS.warningBg
-                  }
-                />
+                      ? 'Higher risk'
+                      : 'Unconfirmed'}
+                  </Text>
+                </View>
               </View>
 
-              <Text style={[styles.destTitle, { fontSize: scaledFont(17, prefs) }]}>
-                {routeOutcome.route.targetCenter.name}
-              </Text>
-              <Text style={styles.subText}>
-                {routeOutcome.route.targetCenter.address} • Elev {routeOutcome.route.targetCenter.elevationMeters}m
-              </Text>
-              <Text style={styles.capText}>
-                {formatCapacityDisplay(routeOutcome.route.targetCenter)}
-              </Text>
+              <View style={{ gap: 4 }}>
+                <Text style={[styles.destTitle, { fontSize: scaledFont(19, prefs) }]}>
+                  {routeOutcome.route.targetCenter.name}
+                </Text>
+                <Text style={styles.subText}>
+                  {routeOutcome.route.targetCenter.address} · Elev {routeOutcome.route.targetCenter.elevationMeters} m
+                </Text>
+                <Text style={styles.capText}>
+                  {formatCapacityDisplay(routeOutcome.route.targetCenter)}
+                </Text>
+              </View>
 
               <View style={styles.metricsRow}>
                 <View style={styles.metricBox}>
                   <Text style={styles.metricVal}>{routeOutcome.route.totalDistanceKm} km</Text>
-                  <Text style={styles.metricLbl}>Mapped Road</Text>
+                  <Text style={styles.metricLbl}>Road distance</Text>
                 </View>
                 <View style={styles.metricBox}>
                   <Text style={styles.metricVal}>~{routeOutcome.route.estimatedWalkMinutes} min</Text>
-                  <Text style={styles.metricLbl}>Est. Walk</Text>
+                  <Text style={styles.metricLbl}>Est. walk</Text>
                 </View>
                 <View style={styles.metricBox}>
-                  <Text style={styles.metricVal}>+{routeOutcome.route.elevationGainMeters}m</Text>
-                  <Text style={styles.metricLbl}>Elev Gain</Text>
+                  <Text style={styles.metricVal}>+{routeOutcome.route.elevationGainMeters} m</Text>
+                  <Text style={styles.metricLbl}>Elevation</Text>
                 </View>
               </View>
 
               {preferredCenterId && (
                 <TouchableOpacity onPress={() => setPreferredCenterId(null)}>
-                  <Text style={styles.resetLink}>Reset destination to safest recommended</Text>
+                  <Text style={styles.resetLink}>Switch back to safest recommended shelter</Text>
                 </TouchableOpacity>
               )}
 
-              {/* Deterministic Routing Reasoning */}
               <View style={styles.reasonBox}>
-                <Text style={styles.reasonHeading}>Deterministic Route Factors</Text>
+                <Text style={styles.reasonHeading}>Why this route</Text>
                 {routeOutcome.route.deterministicExplanation.map((line, i) => (
                   <Text key={i} style={styles.reasonLine}>
                     • {line}
@@ -311,13 +342,12 @@ export default function InteractiveMapScreen() {
                 ))}
               </View>
 
-              {/* Explicit Uncertainties */}
               {routeOutcome.route.uncertaintyNotes.length > 0 && (
                 <View style={styles.uncertBox}>
-                  <Text style={styles.uncertHeading}>Uncertainties &amp; Limits</Text>
+                  <Text style={styles.uncertHeading}>Things to verify</Text>
                   {routeOutcome.route.uncertaintyNotes.map((u, i) => (
                     <Text key={i} style={styles.uncertLine}>
-                      ⚠ {u}
+                      • {u}
                     </Text>
                   ))}
                 </View>
@@ -325,14 +355,14 @@ export default function InteractiveMapScreen() {
 
               <View style={styles.rowGap}>
                 <TouchableOpacity
-                  style={[styles.primaryBtn, { flex: 1 }]}
+                  style={[styles.primaryBtn, { flex: 1, minHeight: minH }]}
                   onPress={() => router.push('/navigation')}
                 >
-                  <Ionicons name="compass" size={18} color="#FFFFFF" />
-                  <Text style={styles.primaryBtnText}>Start Navigation</Text>
+                  <Ionicons name="navigate-outline" size={18} color="#FFFFFF" />
+                  <Text style={styles.primaryBtnText}>Start directions</Text>
                 </TouchableOpacity>
                 <TouchableOpacity
-                  style={styles.secondaryBtn}
+                  style={[styles.secondaryBtn, { minHeight: minH }]}
                   onPress={() =>
                     router.push({
                       pathname: '/center/[id]',
@@ -345,74 +375,72 @@ export default function InteractiveMapScreen() {
               </View>
             </SectionCard>
           ) : (
-            <SectionCard accessibilityPrefs={prefs} style={{ gap: 10 }}>
+            <SectionCard accessibilityPrefs={prefs} style={{ gap: 12 }}>
               <View style={styles.rowGap}>
-                <Ionicons name="alert-circle" size={22} color={COLORS.warning} />
-                <Text style={[styles.destTitle, { fontSize: scaledFont(15, prefs) }]}>
+                <Ionicons name="compass-outline" size={22} color={COLORS.primary} />
+                <Text style={[styles.destTitle, { fontSize: scaledFont(17, prefs) }]}>
                   {routeOutcome.status === 'invalid_location'
                     ? gpsPermission === 'denied'
-                      ? 'GPS Permission Denied'
-                      : 'Location Needed for Routing'
+                      ? 'Location access is off'
+                      : 'Choose a starting point'
                     : routeOutcome.status === 'outside_coverage'
-                    ? 'Outside Mapped Coverage'
-                    : 'No Verified Safe Route Available'}
+                    ? 'Outside mapped coverage'
+                    : 'No verified route available'}
                 </Text>
               </View>
               <Text style={styles.subText}>{routeOutcome.reason}</Text>
               <View style={styles.rowGap}>
-                <TouchableOpacity style={styles.primaryBtn} onPress={requestDeviceGps}>
-                  <Text style={styles.primaryBtnText}>Try Device GPS</Text>
+                <TouchableOpacity
+                  style={[styles.primaryBtn, { flex: 1, minHeight: minH }]}
+                  onPress={requestDeviceGps}
+                >
+                  <Text style={styles.primaryBtnText}>Use GPS</Text>
                 </TouchableOpacity>
                 <TouchableOpacity
-                  style={styles.secondaryBtn}
+                  style={[styles.secondaryBtn, { flex: 1, minHeight: minH }]}
                   onPress={() => setShowManualPicker(true)}
                 >
-                  <Text style={styles.secondaryBtnText}>Choose Manual Pin</Text>
+                  <Text style={styles.secondaryBtnText}>Pick origin</Text>
                 </TouchableOpacity>
               </View>
             </SectionCard>
           )}
 
-          {/* Separate Optional AI Hazard Interpretation Card */}
-          <SectionCard accessibilityPrefs={prefs} style={{ gap: 8 }}>
+          {/* Optional Contextual Safety Summary */}
+          <SectionCard accessibilityPrefs={prefs} style={{ gap: 10 }}>
             <View style={styles.rowBetween}>
               <Text style={[styles.sectionTitle, { fontSize: scaledFont(14, prefs) }]}>
-                Optional AI Safety Interpretation
+                Precautionary summary
               </Text>
               <TouchableOpacity
-                style={styles.secondaryBtn}
+                style={styles.inlineActionBtn}
                 onPress={refreshAiInterpretation}
                 disabled={isLoadingAi}
               >
                 {isLoadingAi ? (
-                  <ActivityIndicator size="small" color={COLORS.navy900} />
+                  <ActivityIndicator size="small" color={COLORS.primary} />
                 ) : (
-                  <Text style={styles.secondaryBtnText}>Generate Summary</Text>
+                  <Text style={styles.inlineActionText}>
+                    {aiInterpretation ? 'Refresh' : 'Summarize'}
+                  </Text>
                 )}
               </TouchableOpacity>
             </View>
             {aiInterpretation ? (
               <View style={{ gap: 6 }}>
-                <Badge
-                  label={
-                    aiInterpretation.mode === 'ai_backend'
-                      ? `AI ASSESSMENT • ${aiInterpretation.providerLabel}`
-                      : aiInterpretation.providerLabel
-                  }
-                  color={COLORS.violet}
-                  bg={COLORS.violetBg}
-                />
                 <Text style={styles.subText}>{aiInterpretation.summary}</Text>
                 {aiInterpretation.precautions.map((p, idx) => (
                   <Text key={idx} style={styles.reasonLine}>
                     • {p}
                   </Text>
                 ))}
-                <Text style={styles.aiDisclaimer}>{aiInterpretation.disclaimer}</Text>
+                <Text style={styles.aiDisclaimer}>
+                  {aiInterpretation.providerLabel} · {aiInterpretation.disclaimer}
+                </Text>
               </View>
             ) : (
               <Text style={styles.subText}>
-                Routing above is 100% deterministic. Tap &quot;Generate Summary&quot; to request an optional contextual precautionary summary (clearly distinguished from official agency advisories).
+                Route calculation above is deterministic and works offline. Tap Summarize for optional preparedness guidance.
               </Text>
             )}
           </SectionCard>
@@ -426,134 +454,185 @@ export default function InteractiveMapScreen() {
 
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: COLORS.bg },
-  content: { padding: SPACING.md, paddingBottom: 36, gap: 12 },
-  contentWide: { maxWidth: 1360, width: '100%', alignSelf: 'center', padding: SPACING.lg },
+  content: { padding: SPACING.lg, paddingBottom: 36, gap: 14 },
+  contentWide: { maxWidth: 1280, width: '100%', alignSelf: 'center', padding: SPACING.xxl },
+  flexText: { flex: 1, flexShrink: 1 },
+
   recalcAlert: {
     backgroundColor: COLORS.danger,
-    borderRadius: RADIUS.md,
-    padding: 12,
+    borderRadius: RADIUS.lg,
+    padding: 14,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
   },
-  recalcTitle: { color: '#FFFFFF', fontSize: 12, fontWeight: '900' },
-  recalcSub: { color: '#FEE2E2', fontSize: 12, marginTop: 1 },
-  rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' },
-  rowGap: { flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' },
-  sectionTitle: { fontWeight: '800', color: COLORS.textPrimary },
-  demoTriggerBtn: {
+  recalcTitle: { color: '#FFFFFF', fontSize: 14, fontWeight: '700' },
+  recalcSub: { color: '#FEE2E2', fontSize: 12, marginTop: 2, lineHeight: 17 },
+
+  contextCard: { padding: 16, gap: 10 },
+  rowBetween: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    backgroundColor: COLORS.violet,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: RADIUS.pill,
+    justifyContent: 'space-between',
+    gap: 8,
+    flexWrap: 'wrap',
   },
-  demoTriggerText: { color: '#FFFFFF', fontSize: 11, fontWeight: '800' },
-  pill: {
+  rowGap: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
+  sectionTitle: { fontWeight: '700', color: COLORS.textPrimary },
+  previewBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: COLORS.primarySoft,
     paddingHorizontal: 12,
-    paddingVertical: 6,
+    paddingVertical: 7,
+    borderRadius: RADIUS.pill,
+  },
+  previewBtnText: { color: COLORS.primaryDark, fontSize: 12, fontWeight: '700' },
+
+  pillRow: { gap: 8 },
+  pill: {
+    minHeight: 38,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
     borderRadius: RADIUS.pill,
     borderWidth: 1,
     borderColor: COLORS.borderStrong,
-    backgroundColor: COLORS.surfaceMuted,
-  },
-  pillText: { fontSize: 12, fontWeight: '600', color: COLORS.textSecondary },
-  guidanceText: { fontSize: 12, color: COLORS.textSecondary, fontStyle: 'italic' },
-  split: { gap: 12 },
-  splitWide: { flexDirection: 'row', alignItems: 'flex-start' },
-  toolbar: { flexDirection: 'row', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 },
-  layerChip: {
-    paddingHorizontal: 9,
-    paddingVertical: 5,
-    borderRadius: RADIUS.pill,
     backgroundColor: COLORS.surface,
-    borderWidth: 1,
-    borderColor: COLORS.borderStrong,
+    justifyContent: 'center',
   },
-  layerChipOn: { backgroundColor: COLORS.navy900, borderColor: COLORS.navy900 },
-  layerText: { fontSize: 11, fontWeight: '700', color: COLORS.textSecondary },
+  pillActive: { backgroundColor: COLORS.primaryDark, borderColor: COLORS.primaryDark },
+  pillText: { fontSize: 13, fontWeight: '600', color: COLORS.textSecondary },
+  pillTextActive: { color: '#FFFFFF' },
+  guidanceText: { fontSize: 13, color: COLORS.textSecondary, lineHeight: 18 },
+
+  split: { gap: 14 },
+  splitWide: { flexDirection: 'row', alignItems: 'flex-start', gap: 18 },
+  mapCol: { gap: 10 },
+  mapColWide: { flex: 1.3, gap: 10 },
+  detailCol: { gap: 14 },
+  detailColWide: { flex: 0.95, gap: 14 },
+
+  toolbar: { gap: 8 },
   toolBtn: {
+    minHeight: 40,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    gap: 6,
     backgroundColor: COLORS.surface,
     borderWidth: 1,
-    borderColor: COLORS.borderStrong,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
+    borderColor: COLORS.border,
+    paddingHorizontal: 12,
     borderRadius: RADIUS.sm,
   },
-  toolBtnText: { fontSize: 11, fontWeight: '700', color: COLORS.navy900 },
-  pickerNote: { fontSize: 12, fontWeight: '700', color: COLORS.navy900 },
+  toolBtnText: { fontSize: 13, fontWeight: '600', color: COLORS.textPrimary },
+
+  layerRow: { gap: 6 },
+  layerChip: {
+    minHeight: 34,
+    paddingHorizontal: 12,
+    borderRadius: RADIUS.pill,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    justifyContent: 'center',
+  },
+  layerChipOn: { backgroundColor: COLORS.primarySoft, borderColor: COLORS.primaryBorder },
+  layerText: { fontSize: 12, fontWeight: '600', color: COLORS.textSecondary },
+  layerTextOn: { color: COLORS.primaryDark },
+
+  pickerCard: { padding: 14, gap: 10 },
+  pickerNote: { fontSize: 13, color: COLORS.textSecondary, lineHeight: 18 },
   pickerGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   pickerItem: {
-    flexBasis: '48%',
+    flexBasis: '47%',
     flexGrow: 1,
+    minHeight: 44,
     backgroundColor: COLORS.surfaceMuted,
     borderWidth: 1,
     borderColor: COLORS.border,
     borderRadius: RADIUS.sm,
-    padding: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    justifyContent: 'center',
   },
-  pickerTitle: { fontSize: 12, fontWeight: '700', color: COLORS.textPrimary },
-  pickerCoord: { fontSize: 11, color: COLORS.textMuted },
-  destTitle: { fontWeight: '900', color: COLORS.textPrimary },
-  subText: { fontSize: 12, color: COLORS.textSecondary, lineHeight: 18 },
-  capText: { fontSize: 12, fontWeight: '800', color: COLORS.navy800 },
+  pickerTitle: { fontSize: 13, fontWeight: '600', color: COLORS.textPrimary },
+
+  mapFrame: {
+    borderRadius: RADIUS.lg,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    backgroundColor: COLORS.surface,
+  },
+
+  subtleKicker: { fontSize: 13, fontWeight: '600', color: COLORS.textMuted },
+  riskRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  riskDot: { width: 8, height: 8, borderRadius: 4 },
+  riskLabel: { fontSize: 13, fontWeight: '700' },
+  destTitle: { fontWeight: '800', color: COLORS.textPrimary, letterSpacing: -0.3 },
+  subText: { fontSize: 13, color: COLORS.textSecondary, lineHeight: 19 },
+  capText: { fontSize: 13, fontWeight: '600', color: COLORS.textPrimary, marginTop: 2 },
+
   metricsRow: { flexDirection: 'row', gap: 8 },
   metricBox: {
     flex: 1,
     backgroundColor: COLORS.surfaceMuted,
     borderRadius: RADIUS.md,
-    padding: 9,
+    paddingVertical: 10,
+    paddingHorizontal: 8,
     alignItems: 'center',
-    borderWidth: 1,
-    borderColor: COLORS.border,
   },
-  metricVal: { fontSize: 15, fontWeight: '900', color: COLORS.navy900 },
-  metricLbl: { fontSize: 10, color: COLORS.textSecondary, fontWeight: '700' },
-  resetLink: { fontSize: 12, fontWeight: '700', color: COLORS.info },
+  metricVal: { fontSize: 15, fontWeight: '800', color: COLORS.textPrimary },
+  metricLbl: { fontSize: 11, color: COLORS.textMuted, marginTop: 2 },
+
+  resetLink: { fontSize: 13, fontWeight: '600', color: COLORS.primary },
   reasonBox: {
-    backgroundColor: COLORS.infoBg,
-    borderColor: COLORS.infoBorder,
-    borderWidth: 1,
+    backgroundColor: COLORS.surfaceMuted,
     borderRadius: RADIUS.md,
-    padding: 10,
-    gap: 4,
+    padding: 12,
+    gap: 5,
   },
-  reasonHeading: { fontSize: 12, fontWeight: '800', color: COLORS.navy900 },
-  reasonLine: { fontSize: 12, color: COLORS.textPrimary, lineHeight: 17 },
+  reasonHeading: { fontSize: 13, fontWeight: '700', color: COLORS.textPrimary },
+  reasonLine: { fontSize: 13, color: COLORS.textSecondary, lineHeight: 19 },
   uncertBox: {
     backgroundColor: COLORS.warningBg,
-    borderColor: COLORS.warningBorder,
-    borderWidth: 1,
     borderRadius: RADIUS.md,
-    padding: 10,
-    gap: 4,
+    padding: 12,
+    gap: 5,
   },
-  uncertHeading: { fontSize: 12, fontWeight: '800', color: '#92400E' },
-  uncertLine: { fontSize: 12, color: '#78350F', lineHeight: 17 },
+  uncertHeading: { fontSize: 13, fontWeight: '700', color: COLORS.warning },
+  uncertLine: { fontSize: 13, color: '#7C2D12', lineHeight: 18 },
+
   primaryBtn: {
-    backgroundColor: COLORS.safe,
-    paddingHorizontal: 14,
-    paddingVertical: 11,
+    backgroundColor: COLORS.primaryDark,
+    paddingHorizontal: 16,
     borderRadius: RADIUS.md,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
+    gap: 7,
   },
-  primaryBtnText: { color: '#FFFFFF', fontSize: 13, fontWeight: '800' },
+  primaryBtnText: { color: '#FFFFFF', fontSize: 15, fontWeight: '700' },
   secondaryBtn: {
-    backgroundColor: COLORS.navy100,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
+    backgroundColor: COLORS.surfaceMuted,
+    borderWidth: 1,
+    borderColor: COLORS.borderStrong,
+    paddingHorizontal: 16,
     borderRadius: RADIUS.md,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  secondaryBtnText: { color: COLORS.navy900, fontSize: 12, fontWeight: '800' },
-  aiDisclaimer: { fontSize: 11, color: COLORS.textMuted, fontStyle: 'italic' },
+  secondaryBtnText: { color: COLORS.textPrimary, fontSize: 14, fontWeight: '600' },
+
+  inlineActionBtn: {
+    minHeight: 36,
+    paddingHorizontal: 12,
+    borderRadius: RADIUS.sm,
+    backgroundColor: COLORS.primarySoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  inlineActionText: { color: COLORS.primaryDark, fontSize: 13, fontWeight: '600' },
+  aiDisclaimer: { fontSize: 12, color: COLORS.textMuted, lineHeight: 17 },
 });

@@ -9,7 +9,7 @@ import {
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { ELikasMap } from '../components/ELikasMap';
-import { Badge, SafetyDisclaimerCard, SectionCard } from '../components/CommonUI';
+import { SafetyDisclaimerCard, SectionCard } from '../components/CommonUI';
 import { useELikas } from '../context/ELikasContext';
 import {
   COLORS,
@@ -17,12 +17,11 @@ import {
   RADIUS,
   scaledFont,
   SPACING,
+  touchMinHeight,
 } from '../theme/tokens';
 
 /**
- * Screen 10: Evacuation Navigation Screen (Phase 4)
- * Dedicated turn-by-turn evacuation guidance with active route hazard monitoring,
- * route recalculation alert access, offline status, and Mark as Safe completion.
+ * Screen 10: Evacuation Route Navigation
  */
 export default function EvacuationNavigationScreen() {
   const router = useRouter();
@@ -43,6 +42,7 @@ export default function EvacuationNavigationScreen() {
   } = useELikas();
 
   const prefs = profile.accessibilityPrefs;
+  const minH = touchMinHeight(prefs);
 
   return (
     <ScrollView style={styles.page} contentContainerStyle={styles.content}>
@@ -50,114 +50,127 @@ export default function EvacuationNavigationScreen() {
         <TouchableOpacity
           style={styles.alertBanner}
           onPress={() => router.push('/route-alert')}
+          activeOpacity={0.9}
         >
-          <Ionicons name="warning" size={20} color="#FFFFFF" />
+          <Ionicons name="warning-outline" size={20} color="#FFFFFF" />
           <View style={{ flex: 1 }}>
-            <Text style={styles.alertTitle}>Route Flagged — Tap to Review Update</Text>
-            <Text style={styles.alertSub}>{routeChangeAssessment.reasons[0]}</Text>
+            <Text style={styles.alertTitle}>Route flagged — tap to review update</Text>
+            <Text style={styles.alertSub} numberOfLines={2}>
+              {routeChangeAssessment.reasons[0]}
+            </Text>
           </View>
           <Ionicons name="chevron-forward" size={18} color="#FFFFFF" />
         </TouchableOpacity>
       )}
 
       {routeOutcome.status !== 'route_found' ? (
-        <SectionCard accessibilityPrefs={prefs} style={{ gap: 10 }}>
-          <Text style={[styles.title, { fontSize: scaledFont(17, prefs) }]}>
-            Navigation Unavailable
+        <SectionCard accessibilityPrefs={prefs} style={{ gap: 12 }}>
+          <Text style={[styles.title, { fontSize: scaledFont(19, prefs) }]}>
+            Navigation unavailable
           </Text>
           <Text style={styles.subText}>{routeOutcome.reason}</Text>
           <View style={styles.rowGap}>
-            <TouchableOpacity style={styles.navyBtn} onPress={requestDeviceGps}>
-              <Text style={styles.btnText}>Lock Device GPS</Text>
+            <TouchableOpacity
+              style={[styles.primaryBtn, { flex: 1, minHeight: minH }]}
+              onPress={requestDeviceGps}
+            >
+              <Text style={styles.btnText}>Use GPS</Text>
             </TouchableOpacity>
             <TouchableOpacity
-              style={styles.outlineBtn}
+              style={[styles.outlineBtn, { flex: 1, minHeight: minH }]}
               onPress={() => router.push('/(tabs)/map')}
             >
-              <Text style={styles.outlineBtnText}>Open Map Setup</Text>
+              <Text style={styles.outlineBtnText}>Open map</Text>
             </TouchableOpacity>
           </View>
         </SectionCard>
       ) : (
         <>
-          <ELikasMap
-            userLocation={currentLocation}
-            userLocationLabel={currentLocation?.label}
-            roadNodes={roadNodes}
-            roadSegments={roadSegments}
-            hazards={hazards}
-            centers={centers}
-            calculatedRoute={routeOutcome.route}
-            layers={mapLayers}
-            isOffline={isEffectivelyOffline}
-            isDemoMode={dataSourceMode === 'demo'}
-            height={300}
-          />
+          <View style={styles.mapFrame}>
+            <ELikasMap
+              userLocation={currentLocation}
+              userLocationLabel={currentLocation?.label}
+              roadNodes={roadNodes}
+              roadSegments={roadSegments}
+              hazards={hazards}
+              centers={centers}
+              calculatedRoute={routeOutcome.route}
+              layers={mapLayers}
+              isOffline={isEffectivelyOffline}
+              isDemoMode={dataSourceMode === 'demo'}
+              height={300}
+            />
+          </View>
 
-          <SectionCard accessibilityPrefs={prefs} style={{ gap: 10 }}>
+          <SectionCard accessibilityPrefs={prefs} style={{ gap: 12 }}>
             <View style={styles.rowBetween}>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.kicker}>ACTIVE DESTINATION</Text>
-                <Text style={[styles.title, { fontSize: scaledFont(18, prefs) }]}>
-                  {routeOutcome.route.targetCenter.name}
-                </Text>
-                <Text style={styles.subText}>
-                  {routeOutcome.route.totalDistanceKm} km mapped road • ~{routeOutcome.route.estimatedWalkMinutes} min walk • ~{routeOutcome.route.estimatedVehicleMinutes} min vehicle
-                </Text>
-                <Text style={styles.capText}>
-                  {formatCapacityDisplay(routeOutcome.route.targetCenter)}
-                </Text>
-              </View>
-              <Badge
-                label={`RISK: ${routeOutcome.route.riskLevel.toUpperCase()}`}
-                color={
-                  routeOutcome.route.riskLevel === 'low'
-                    ? COLORS.safe
-                    : routeOutcome.route.riskLevel === 'high'
-                    ? COLORS.danger
-                    : COLORS.warning
-                }
-                bg={
-                  routeOutcome.route.riskLevel === 'low'
-                    ? COLORS.safeBg
-                    : routeOutcome.route.riskLevel === 'high'
-                    ? COLORS.dangerBg
-                    : COLORS.warningBg
-                }
-              />
+              <Text style={styles.kicker}>Destination</Text>
+              <Text
+                style={[
+                  styles.riskLabel,
+                  {
+                    color:
+                      routeOutcome.route.riskLevel === 'low'
+                        ? COLORS.safe
+                        : routeOutcome.route.riskLevel === 'high'
+                        ? COLORS.danger
+                        : COLORS.warning,
+                  },
+                ]}
+              >
+                {routeOutcome.route.riskLevel === 'low'
+                  ? 'Low risk'
+                  : routeOutcome.route.riskLevel === 'moderate'
+                  ? 'Moderate risk'
+                  : routeOutcome.route.riskLevel === 'high'
+                  ? 'Higher risk'
+                  : 'Conditions unconfirmed'}
+              </Text>
+            </View>
+
+            <View style={{ gap: 4 }}>
+              <Text style={[styles.title, { fontSize: scaledFont(20, prefs) }]}>
+                {routeOutcome.route.targetCenter.name}
+              </Text>
+              <Text style={styles.subText}>
+                {routeOutcome.route.totalDistanceKm} km road · ~{routeOutcome.route.estimatedWalkMinutes} min walk · ~{routeOutcome.route.estimatedVehicleMinutes} min drive
+              </Text>
+              <Text style={styles.capText}>
+                {formatCapacityDisplay(routeOutcome.route.targetCenter)}
+              </Text>
             </View>
 
             {routeOutcome.route.uncertaintyNotes.length > 0 && (
               <View style={styles.warnBox}>
                 {routeOutcome.route.uncertaintyNotes.map((u, idx) => (
                   <Text key={idx} style={styles.warnText}>
-                    ⚠ {u}
+                    • {u}
                   </Text>
                 ))}
               </View>
             )}
 
-            {/* Turn-by-Turn Mapped Segments */}
-            <Text style={[styles.sectionHead, { fontSize: scaledFont(14, prefs) }]}>
-              Step-by-Step Mapped Directions ({routeOutcome.route.steps.length})
+            <Text style={[styles.sectionHead, { fontSize: scaledFont(15, prefs) }]}>
+              Step-by-step directions ({routeOutcome.route.steps.length})
             </Text>
+
             {routeOutcome.route.steps.map((step, i) => (
               <View key={step.segmentId + i} style={styles.stepCard}>
                 <View style={styles.stepNum}>
                   <Text style={styles.stepNumText}>{i + 1}</Text>
                 </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={[styles.stepRoad, { fontSize: scaledFont(14, prefs) }]}>
+                <View style={{ flex: 1, gap: 2 }}>
+                  <Text style={[styles.stepRoad, { fontSize: scaledFont(15, prefs) }]}>
                     {step.roadName}
                   </Text>
-                  <Text style={[styles.subText, { fontSize: scaledFont(12, prefs) }]}>
-                    {step.fromLabel} → {step.toLabel} • {step.distanceKm} km (
+                  <Text style={[styles.subText, { fontSize: scaledFont(13, prefs) }]}>
+                    {step.fromLabel} → {step.toLabel} · {step.distanceKm} km (
                     {step.elevationChangeM >= 0 ? '+' : ''}
-                    {step.elevationChangeM}m elevation)
+                    {step.elevationChangeM} m)
                   </Text>
                   {step.cautionNotes.map((note, idx) => (
                     <Text key={idx} style={styles.caution}>
-                      ⚠ {note}
+                      {note}
                     </Text>
                   ))}
                 </View>
@@ -166,22 +179,20 @@ export default function EvacuationNavigationScreen() {
 
             {dataSourceMode === 'demo' && (
               <TouchableOpacity
-                style={styles.demoBtn}
+                style={[styles.previewBtn, { minHeight: minH }]}
                 onPress={() => {
                   simulateDemoRouteHazard();
                   router.push('/route-alert');
                 }}
               >
-                <Ionicons name="flask" size={16} color="#FFFFFF" />
-                <Text style={styles.btnText}>
-                  Demo: Simulate New Hazard Along Active Route
-                </Text>
+                <Ionicons name="git-branch-outline" size={17} color={COLORS.primaryDark} />
+                <Text style={styles.previewBtnText}>Preview route update scenario</Text>
               </TouchableOpacity>
             )}
 
             <View style={styles.rowGap}>
               <TouchableOpacity
-                style={[styles.safeBtn, { flex: 1 }]}
+                style={[styles.primaryBtn, { flex: 1, minHeight: minH }]}
                 onPress={() =>
                   router.push({
                     pathname: '/mark-safe',
@@ -189,14 +200,14 @@ export default function EvacuationNavigationScreen() {
                   })
                 }
               >
-                <Ionicons name="checkmark-done-circle" size={18} color="#FFFFFF" />
-                <Text style={styles.btnText}>Arrived — MARK AS SAFE</Text>
+                <Ionicons name="checkmark-circle-outline" size={19} color="#FFFFFF" />
+                <Text style={styles.btnText}>Arrived — I&apos;m safe</Text>
               </TouchableOpacity>
               <TouchableOpacity
-                style={styles.outlineBtn}
+                style={[styles.outlineBtn, { minHeight: minH }]}
                 onPress={() => router.push('/(tabs)/family')}
               >
-                <Text style={styles.outlineBtnText}>Family Share</Text>
+                <Text style={styles.outlineBtnText}>Family</Text>
               </TouchableOpacity>
             </View>
           </SectionCard>
@@ -210,87 +221,92 @@ export default function EvacuationNavigationScreen() {
 
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: COLORS.bg },
-  content: { padding: SPACING.md, paddingBottom: 40, gap: 12, maxWidth: 920, width: '100%', alignSelf: 'center' },
+  content: {
+    padding: SPACING.lg,
+    paddingBottom: 40,
+    gap: 14,
+    maxWidth: 880,
+    width: '100%',
+    alignSelf: 'center',
+  },
   alertBanner: {
     backgroundColor: COLORS.danger,
-    borderRadius: RADIUS.md,
-    padding: 12,
+    borderRadius: RADIUS.lg,
+    padding: 14,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
   },
-  alertTitle: { color: '#FFFFFF', fontSize: 13, fontWeight: '900' },
-  alertSub: { color: '#FEE2E2', fontSize: 12 },
-  rowBetween: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' },
-  rowGap: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
-  kicker: { fontSize: 10, fontWeight: '800', color: COLORS.safe, letterSpacing: 0.7 },
-  title: { fontWeight: '900', color: COLORS.textPrimary },
-  subText: { fontSize: 12, color: COLORS.textSecondary, lineHeight: 17 },
-  capText: { fontSize: 12, fontWeight: '800', color: COLORS.navy800, marginTop: 2 },
-  warnBox: {
-    backgroundColor: COLORS.warningBg,
-    borderColor: COLORS.warningBorder,
-    borderWidth: 1,
-    borderRadius: RADIUS.sm,
-    padding: 10,
-    gap: 4,
-  },
-  warnText: { fontSize: 12, color: '#92400E', lineHeight: 17 },
-  sectionHead: { fontWeight: '800', color: COLORS.navy900, marginTop: 4 },
-  stepCard: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 10,
-    backgroundColor: COLORS.surfaceMuted,
-    padding: 10,
-    borderRadius: RADIUS.md,
+  alertTitle: { color: '#FFFFFF', fontSize: 14, fontWeight: '700' },
+  alertSub: { color: '#FEE2E2', fontSize: 12, marginTop: 2 },
+  mapFrame: {
+    borderRadius: RADIUS.lg,
+    overflow: 'hidden',
     borderWidth: 1,
     borderColor: COLORS.border,
   },
+  rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  rowGap: { flexDirection: 'row', alignItems: 'center', gap: 10, flexWrap: 'wrap' },
+  kicker: { fontSize: 13, fontWeight: '600', color: COLORS.textMuted },
+  riskLabel: { fontSize: 13, fontWeight: '700' },
+  title: { fontWeight: '800', color: COLORS.textPrimary, letterSpacing: -0.3 },
+  subText: { fontSize: 13, color: COLORS.textSecondary, lineHeight: 19 },
+  capText: { fontSize: 13, fontWeight: '600', color: COLORS.textPrimary, marginTop: 2 },
+  warnBox: {
+    backgroundColor: COLORS.warningBg,
+    borderRadius: RADIUS.md,
+    padding: 12,
+    gap: 4,
+  },
+  warnText: { fontSize: 13, color: '#7C2D12', lineHeight: 18 },
+  sectionHead: { fontWeight: '700', color: COLORS.textPrimary, marginTop: 4 },
+  stepCard: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 12,
+    backgroundColor: COLORS.surfaceMuted,
+    padding: 12,
+    borderRadius: RADIUS.md,
+  },
   stepNum: {
-    width: 26,
-    height: 26,
-    borderRadius: 13,
-    backgroundColor: COLORS.navy900,
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: COLORS.primaryDark,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  stepNumText: { color: '#FFFFFF', fontSize: 12, fontWeight: '800' },
-  stepRoad: { fontWeight: '800', color: COLORS.textPrimary },
-  caution: { fontSize: 11, fontWeight: '700', color: COLORS.warning, marginTop: 2 },
-  demoBtn: {
-    backgroundColor: COLORS.violet,
-    paddingVertical: 11,
+  stepNumText: { color: '#FFFFFF', fontSize: 13, fontWeight: '700' },
+  stepRoad: { fontWeight: '700', color: COLORS.textPrimary },
+  caution: { fontSize: 12, fontWeight: '600', color: COLORS.warning, marginTop: 2 },
+  previewBtn: {
+    backgroundColor: COLORS.primarySoft,
     borderRadius: RADIUS.md,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
-  },
-  safeBtn: {
-    backgroundColor: COLORS.safe,
-    paddingVertical: 13,
+    gap: 8,
     paddingHorizontal: 14,
+  },
+  previewBtnText: { color: COLORS.primaryDark, fontSize: 14, fontWeight: '600' },
+  primaryBtn: {
+    backgroundColor: COLORS.primaryDark,
+    paddingHorizontal: 16,
     borderRadius: RADIUS.md,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
+    gap: 7,
   },
-  navyBtn: {
-    backgroundColor: COLORS.navy900,
-    paddingHorizontal: 14,
-    paddingVertical: 11,
-    borderRadius: RADIUS.md,
-  },
-  btnText: { color: '#FFFFFF', fontSize: 13, fontWeight: '800' },
+  btnText: { color: '#FFFFFF', fontSize: 15, fontWeight: '600' },
   outlineBtn: {
     borderWidth: 1,
     borderColor: COLORS.borderStrong,
     backgroundColor: COLORS.surface,
-    paddingHorizontal: 12,
-    paddingVertical: 11,
+    paddingHorizontal: 16,
     borderRadius: RADIUS.md,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  outlineBtnText: { color: COLORS.navy900, fontSize: 12, fontWeight: '800' },
+  outlineBtnText: { color: COLORS.textPrimary, fontSize: 14, fontWeight: '600' },
 });

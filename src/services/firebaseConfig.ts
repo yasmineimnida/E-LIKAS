@@ -63,7 +63,7 @@ export async function signInCivilianAccount(
   const auth = getFirebaseAuth();
   if (!auth) {
     throw new Error(
-      'Firebase Authentication is not configured in .env. Set EXPO_PUBLIC_FIREBASE_* or continue in Guest Mode.'
+      'Account sign-in is unavailable on this build. You can continue as a guest.'
     );
   }
   const cred = await signInWithEmailAndPassword(auth, email.trim(), password);
@@ -77,7 +77,7 @@ export async function registerCivilianAccount(
   const auth = getFirebaseAuth();
   if (!auth) {
     throw new Error(
-      'Firebase Authentication is not configured in .env. Set EXPO_PUBLIC_FIREBASE_* or continue in Guest Mode.'
+      'Account creation is unavailable on this build. You can continue as a guest.'
     );
   }
   const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);

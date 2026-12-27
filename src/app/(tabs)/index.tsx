@@ -1,5 +1,6 @@
 import React from 'react';
 import {
+  Image,
   Linking,
   ScrollView,
   StyleSheet,
@@ -10,7 +11,7 @@ import {
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { Badge, SafetyDisclaimerCard, SectionCard } from '../../components/CommonUI';
+import { SafetyDisclaimerCard, SectionCard } from '../../components/CommonUI';
 import { useELikas } from '../../context/ELikasContext';
 import { OFFICIAL_AGENCY_REFERENCE_LINKS } from '../../data/camarinesNorteReference';
 import {
@@ -23,29 +24,31 @@ import {
   touchMinHeight,
 } from '../../theme/tokens';
 
+const coastalRouteBanner = require('../../../assets/coastal-route.png');
+
 /**
- * Screen 5: Civilian Dashboard (Phase 2)
- * - Responsive 390px-safe vertical stack (no percentage flexBasis in column flex!).
- * - Never implies Guest lives in Poblacion without a chosen location.
- * - Shows "Unavailable" instead of "0" hazards/shelters when no live snapshot exists.
+ * Screen 5: Civilian Home Dashboard
+ * - Clean airy layout on pale cool neutral canvas, white surfaces, rich teal accents.
+ * - Preserves urgent route & hazard alerts prominently when active.
+ * - Actionable location strip (never implies guest lives in Poblacion).
+ * - Prominent illustrated route planner card with direct Map/Navigation CTA.
+ * - Clear 4-action icon-led grid (Shelters, I'm safe, Hotlines, Family).
+ * - Compact useful updates list replacing unavailable stat counters & chip clouds.
  */
 export default function CivilianDashboardScreen() {
   const router = useRouter();
   const { width } = useWindowDimensions();
-  const isWide = width >= 900;
+  const isWide = width >= 920;
+
   const {
-    authSession,
     profile,
     dataSourceMode,
     deviceOnline,
     manualOfflineMode,
     liveFeedReachable,
-    lastLiveDataFetchedAt,
-    lastLiveDataError,
-    isLoadingLiveData,
+    cacheSavedAt,
     gpsPermission,
     currentLocation,
-    hazards,
     alerts,
     centers,
     activeRoute,
@@ -53,388 +56,415 @@ export default function CivilianDashboardScreen() {
     shareSession,
     checkIns,
     requestDeviceGps,
-    refreshLiveDisasterData,
-    setDataSourceMode,
   } = useELikas();
 
   const prefs = profile.accessibilityPrefs;
   const minH = touchMinHeight(prefs);
   const latestCheckIn = checkIns[0] ?? null;
-  const unreadAlerts = alerts.filter((a) => !a.read).length;
+  const urgentAlert = alerts.find(
+    (a) => a.severity === 'critical' || a.severity === 'warning'
+  );
   const openCentersCount = centers.filter(
     (c) => c.operationalStatus === 'open'
   ).length;
+  const effectivelyOffline = !deviceOnline || manualOfflineMode;
 
-  const hasLiveSnapshot =
-    dataSourceMode === 'demo' || liveFeedReachable || Boolean(lastLiveDataFetchedAt);
+  const riskLabel = activeRoute
+    ? activeRoute.riskLevel === 'low'
+      ? 'Low risk'
+      : activeRoute.riskLevel === 'moderate'
+      ? 'Moderate risk'
+      : activeRoute.riskLevel === 'high'
+      ? 'Higher risk'
+      : 'Conditions unconfirmed'
+    : null;
 
-  const areaLabel =
-    profile.barangay && profile.municipality
-      ? `${profile.barangay}, ${profile.municipality}`
-      : 'No home barangay set';
+  const riskColor = activeRoute
+    ? activeRoute.riskLevel === 'low'
+      ? COLORS.safe
+      : activeRoute.riskLevel === 'high'
+      ? COLORS.danger
+      : COLORS.warning
+    : COLORS.textSecondary;
+
+  const locationTitle =
+    dataSourceMode === 'demo'
+      ? currentLocation?.label || 'Bagasbas coast'
+      : currentLocation
+      ? currentLocation.label ||
+        `${currentLocation.lat.toFixed(4)}, ${currentLocation.lng.toFixed(4)}`
+      : gpsPermission === 'denied'
+      ? 'Location off'
+      : 'Starting point';
+
+  const locationSubtitle =
+    dataSourceMode === 'demo'
+      ? 'Sample start'
+      : currentLocation
+      ? currentLocation.source === 'gps'
+        ? `Device GPS${currentLocation.accuracyMeters ? ` · ±${currentLocation.accuracyMeters} m` : ''}`
+        : 'Map pin'
+      : 'Pick on map';
+
+  const quickActions = [
+    {
+      title: 'Shelters',
+      subtitle:
+        openCentersCount > 0
+          ? `${openCentersCount} open nearby`
+          : 'Browse safe zones',
+      icon: 'business-outline' as const,
+      iconColor: COLORS.primary,
+      iconBg: COLORS.primarySoft,
+      onPress: () => router.push('/(tabs)/shelters'),
+    },
+    {
+      title: "I'm safe",
+      subtitle: latestCheckIn
+        ? SAFETY_STATUS_META[latestCheckIn.status].label
+        : 'Log safety check-in',
+      icon: 'checkmark-circle-outline' as const,
+      iconColor: '#047857',
+      iconBg: '#E7F8F2',
+      onPress: () => router.push('/mark-safe'),
+    },
+    {
+      title: 'Hotlines',
+      subtitle: '911 & local numbers',
+      icon: 'call-outline' as const,
+      iconColor: COLORS.danger,
+      iconBg: COLORS.dangerBg,
+      onPress: () => router.push('/hotlines'),
+    },
+    {
+      title: 'Family',
+      subtitle: shareSession?.active
+        ? 'Live sharing active'
+        : 'Contacts & sharing',
+      icon: 'people-outline' as const,
+      iconColor: COLORS.info,
+      iconBg: COLORS.infoBg,
+      onPress: () => router.push('/(tabs)/family'),
+    },
+  ];
 
   return (
     <ScrollView
       style={styles.page}
       contentContainerStyle={[styles.content, isWide && styles.contentWide]}
+      showsVerticalScrollIndicator={false}
     >
+      {/* Urgent Route Recalculation Alert */}
       {routeChangeAssessment && routeChangeAssessment.status !== 'unchanged' && (
         <TouchableOpacity
           style={styles.urgentBanner}
           onPress={() => router.push('/route-alert')}
+          activeOpacity={0.9}
         >
-          <Ionicons name="warning" size={22} color="#FFFFFF" />
+          <View style={styles.urgentIconWrap}>
+            <Ionicons name="warning-outline" size={20} color="#FFFFFF" />
+          </View>
           <View style={styles.flexText}>
-            <Text style={styles.urgentTitle}>ROUTE SAFETY ALERT</Text>
-            <Text style={styles.urgentBody}>
-              {routeChangeAssessment.reasons[0] ||
-                'Your active route was flagged. Tap to review.'}
+            <Text style={[styles.urgentTitle, { fontSize: scaledFont(14, prefs) }]}>
+              Route safety update
+            </Text>
+            <Text style={[styles.urgentBody, { fontSize: scaledFont(13, prefs) }]} numberOfLines={2}>
+              {routeChangeAssessment.reasons[0] || 'Your active route was flagged. Tap to review.'}
             </Text>
           </View>
-          <Ionicons name="chevron-forward" size={20} color="#FFFFFF" />
+          <Ionicons name="chevron-forward" size={18} color="#FFFFFF" />
         </TouchableOpacity>
       )}
 
-      {/* Civilian Status & Location Overview */}
-      <SectionCard accessibilityPrefs={prefs} style={{ gap: 10 }}>
-        <View style={styles.rowBetween}>
-          <View style={styles.flexText}>
-            <Text style={[styles.greeting, { fontSize: scaledFont(18, prefs) }]}>
-              {profile.fullName || 'Civilian Dashboard'}
-            </Text>
-            <Text style={[styles.subText, { fontSize: scaledFont(12, prefs) }]}>
-              {authSession.mode === 'authenticated'
-                ? authSession.email
-                : 'Guest Mode (offline ready)'}{' '}
-              • {areaLabel}
-            </Text>
-          </View>
-          {latestCheckIn && (
-            <Badge
-              label={SAFETY_STATUS_META[latestCheckIn.status].label}
-              color={SAFETY_STATUS_META[latestCheckIn.status].color}
-              bg={SAFETY_STATUS_META[latestCheckIn.status].bg}
-              large={prefs.largeText}
-            />
-          )}
-        </View>
-
-        {/* Honest Location Status */}
-        <View style={styles.locBox}>
+      {/* Urgent Active Hazard Advisory */}
+      {urgentAlert && (
+        <TouchableOpacity
+          style={[
+            styles.advisoryStrip,
+            urgentAlert.severity === 'critical' && styles.advisoryStripCritical,
+          ]}
+          onPress={() => router.push('/(tabs)/alerts')}
+          activeOpacity={0.88}
+        >
           <Ionicons
-            name={currentLocation ? 'location' : 'location-outline'}
+            name="alert-circle-outline"
             size={20}
-            color={currentLocation ? COLORS.safe : COLORS.warning}
+            color={urgentAlert.severity === 'critical' ? COLORS.danger : COLORS.warning}
           />
           <View style={styles.flexText}>
-            <Text style={[styles.locTitle, { fontSize: scaledFont(13, prefs) }]}>
-              {currentLocation
-                ? `${currentLocation.label || 'Location Set'} (${currentLocation.lat.toFixed(4)}, ${currentLocation.lng.toFixed(4)})`
-                : gpsPermission === 'denied'
-                ? 'GPS Permission Denied'
-                : 'Location Not Set'}
+            <Text
+              style={[
+                styles.advisoryTitle,
+                { fontSize: scaledFont(14, prefs) },
+              ]}
+              numberOfLines={2}
+            >
+              {urgentAlert.title}
             </Text>
-            <Text style={[styles.subText, { fontSize: scaledFont(11, prefs) }]}>
-              {currentLocation
-                ? currentLocation.source === 'gps'
-                  ? `Real device GPS${currentLocation.accuracyMeters ? ` (±${currentLocation.accuracyMeters}m)` : ''}`
-                  : 'Manual planning pin (not live GPS)'
-                : 'Allow GPS or pick a manual planning pin on AI Map.'}
+            <Text style={styles.advisorySub} numberOfLines={2}>
+              {urgentAlert.affectedArea}
             </Text>
           </View>
-          <TouchableOpacity style={styles.smallBtn} onPress={requestDeviceGps}>
-            <Text style={styles.smallBtnText}>Lock GPS</Text>
-          </TouchableOpacity>
-        </View>
+          <Ionicons name="chevron-forward" size={17} color={COLORS.textMuted} />
+        </TouchableOpacity>
+      )}
 
-        {/* Feed Status */}
-        <View style={styles.rowBetween}>
-          <Badge
-            label={
-              !deviceOnline
-                ? 'DEVICE OFFLINE'
-                : manualOfflineMode
-                ? 'OFFLINE MODE'
-                : dataSourceMode === 'demo'
-                ? 'DEMO SAMPLE DATA'
-                : liveFeedReachable
-                ? 'LIVE FEED VERIFIED'
-                : 'LIVE FEED UNAVAILABLE'
-            }
-            color={
-              !deviceOnline || manualOfflineMode
-                ? COLORS.warning
-                : dataSourceMode === 'demo'
-                ? COLORS.violet
-                : liveFeedReachable
-                ? COLORS.safe
-                : COLORS.textSecondary
-            }
-            bg={
-              !deviceOnline || manualOfflineMode
-                ? COLORS.warningBg
-                : dataSourceMode === 'demo'
-                ? COLORS.violetBg
-                : liveFeedReachable
-                ? COLORS.safeBg
-                : COLORS.surfaceMuted
-            }
-          />
-          <Text style={styles.metaSmall}>
-            {lastLiveDataFetchedAt
-              ? `Fetched ${new Date(lastLiveDataFetchedAt).toLocaleTimeString([], {
-                  hour: '2-digit',
-                  minute: '2-digit',
-                })}`
-              : 'No live snapshot'}
+      {/* Actionable Location Row */}
+      <View style={styles.locationBar}>
+        <TouchableOpacity
+          style={styles.locationMain}
+          onPress={() => router.push('/(tabs)/map')}
+          activeOpacity={0.8}
+        >
+          <View style={styles.locationIconWrap}>
+            <Ionicons
+              name={currentLocation ? 'location-outline' : 'locate-outline'}
+              size={20}
+              color={COLORS.primary}
+            />
+          </View>
+          <View style={styles.flexText}>
+            <Text
+              style={[styles.locationTitle, { fontSize: scaledFont(14, prefs) }]}
+            >
+              {locationTitle}
+            </Text>
+            <Text
+              style={[styles.locationSub, { fontSize: scaledFont(12, prefs) }]}
+            >
+              {locationSubtitle}
+            </Text>
+          </View>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={styles.locationActionBtn}
+          onPress={
+            dataSourceMode === 'demo' || currentLocation
+              ? () => router.push('/(tabs)/map')
+              : requestDeviceGps
+          }
+          activeOpacity={0.85}
+        >
+          <Text style={styles.locationActionText}>
+            {dataSourceMode === 'demo' || currentLocation ? 'Change' : 'Use GPS'}
           </Text>
+        </TouchableOpacity>
+      </View>
+
+      {/* Main Content Grid (Single column on phone, balanced split on wide web) */}
+      <View style={[styles.mainLayout, isWide && styles.mainLayoutWide]}>
+        {/* Left Column: Prominent Illustrated Route Planner */}
+        <View style={[styles.routeColumn, isWide && styles.routeColumnWide]}>
+          <SectionCard accessibilityPrefs={prefs} style={styles.heroCard}>
+            <View style={[styles.heroImageWrap, isWide && styles.heroImageWrapWide]}>
+              <Image
+                source={coastalRouteBanner}
+                style={styles.heroImage}
+                resizeMode="cover"
+                accessibilityLabel="Illustrated coastal evacuation road leading to a hilltop shelter"
+              />
+            </View>
+
+            <View style={styles.heroBody}>
+              {activeRoute ? (
+                <>
+                  <View style={styles.riskInline}>
+                    <View style={[styles.riskDot, { backgroundColor: riskColor }]} />
+                    <Text style={[styles.riskLabel, { color: riskColor }]}>
+                      {riskLabel}
+                    </Text>
+                    <Text style={styles.riskSep}>·</Text>
+                    <Text style={styles.riskMeta}>
+                      {activeRoute.totalDistanceKm} km · ~{activeRoute.estimatedWalkMinutes} min walk
+                    </Text>
+                  </View>
+
+                  <Text style={[styles.heroTitle, { fontSize: scaledFont(20, prefs) }]}>
+                    {activeRoute.targetCenter.name}
+                  </Text>
+
+                  <Text style={[styles.heroSub, { fontSize: scaledFont(13, prefs) }]}>
+                    {formatCapacityDisplay(activeRoute.targetCenter)}
+                  </Text>
+
+                  <View style={styles.heroCtaRow}>
+                    <TouchableOpacity
+                      style={[styles.primaryCta, { minHeight: minH, flex: 1 }]}
+                      onPress={() => router.push('/(tabs)/map')}
+                      activeOpacity={0.9}
+                    >
+                      <Ionicons name="map-outline" size={18} color="#FFFFFF" />
+                      <Text style={styles.primaryCtaText}>Open map</Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      style={[styles.secondaryCta, { minHeight: minH }]}
+                      onPress={() => router.push('/navigation')}
+                      activeOpacity={0.85}
+                    >
+                      <Text style={styles.secondaryCtaText}>Directions</Text>
+                    </TouchableOpacity>
+                  </View>
+                </>
+              ) : (
+                <>
+                  <Text style={[styles.heroTitle, { fontSize: scaledFont(21, prefs) }]}>
+                    Plan your evacuation route
+                  </Text>
+                  <Text style={[styles.heroSub, { fontSize: scaledFont(14, prefs) }]}>
+                    Set your location or place a pin on the map to find the safest open shelter around nearby hazards.
+                  </Text>
+
+                  <View style={styles.heroCtaRow}>
+                    <TouchableOpacity
+                      style={[styles.primaryCta, { minHeight: minH, flex: 1 }]}
+                      onPress={() => router.push('/(tabs)/map')}
+                      activeOpacity={0.9}
+                    >
+                      <Ionicons name="map-outline" size={18} color="#FFFFFF" />
+                      <Text style={styles.primaryCtaText}>Open map</Text>
+                    </TouchableOpacity>
+                  </View>
+                </>
+              )}
+            </View>
+          </SectionCard>
         </View>
 
-        {dataSourceMode === 'live' && lastLiveDataError && (
-          <View style={styles.infoNoteBox}>
-            <Text style={styles.infoNoteText}>{lastLiveDataError}</Text>
-            <View style={styles.rowGap}>
+        {/* Right Column: Quick Actions + Compact Useful Updates */}
+        <View style={[styles.sideColumn, isWide && styles.sideColumnWide]}>
+          {/* Icon-Led Quick Actions (2×2 grid) */}
+          <View style={styles.quickGrid}>
+            {quickActions.map((item) => (
               <TouchableOpacity
-                style={styles.outlineBtn}
-                onPress={refreshLiveDisasterData}
-                disabled={isLoadingLiveData}
+                key={item.title}
+                style={[styles.quickCard, { minHeight: Math.max(minH + 46, 94) }]}
+                onPress={item.onPress}
+                activeOpacity={0.85}
               >
-                <Text style={styles.outlineBtnText}>
-                  {isLoadingLiveData ? 'Checking...' : 'Retry Live'}
+                <View style={[styles.quickIconCircle, { backgroundColor: item.iconBg }]}>
+                  <Ionicons name={item.icon} size={21} color={item.iconColor} />
+                </View>
+                <Text
+                  style={[styles.quickTitle, { fontSize: scaledFont(15, prefs) }]}
+                  numberOfLines={1}
+                >
+                  {item.title}
+                </Text>
+                <Text
+                  style={[styles.quickSub, { fontSize: scaledFont(12, prefs) }]}
+                  numberOfLines={1}
+                >
+                  {item.subtitle}
                 </Text>
               </TouchableOpacity>
-              <TouchableOpacity
-                style={styles.outlineBtn}
-                onPress={() => setDataSourceMode('demo')}
-              >
-                <Text style={styles.outlineBtnText}>Try Demo Data</Text>
-              </TouchableOpacity>
-            </View>
-            <View style={styles.rowGap}>
-              <TouchableOpacity
-                onPress={() =>
-                  Linking.openURL(OFFICIAL_AGENCY_REFERENCE_LINKS.pagasaProducts.url)
-                }
-              >
-                <Text style={styles.linkText}>PAGASA Advisories ↗</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                onPress={() =>
-                  Linking.openURL(OFFICIAL_AGENCY_REFERENCE_LINKS.phivolcsEarthquake.url)
-                }
-              >
-                <Text style={styles.linkText}>PHIVOLCS Bulletins ↗</Text>
-              </TouchableOpacity>
-            </View>
+            ))}
           </View>
-        )}
-      </SectionCard>
 
-      {/* Primary Emergency Actions — Intrinsic-height full-width on narrow screens, 2-col grid ONLY on wide screens */}
-      <View style={[styles.actionGrid, isWide && styles.actionGridWide]}>
-        <TouchableOpacity
-          style={[
-            styles.primaryAction,
-            isWide && styles.primaryActionWide,
-            { backgroundColor: COLORS.navy900, minHeight: minH },
-          ]}
-          onPress={() => router.push('/(tabs)/map')}
-        >
-          <Ionicons name="navigate" size={22} color="#34D399" />
-          <View style={styles.flexText}>
-            <Text style={[styles.actionTitle, { fontSize: scaledFont(14, prefs) }]}>
-              Evacuation Map &amp; Route
+          {/* Compact Useful Updates Card */}
+          <SectionCard accessibilityPrefs={prefs} style={styles.updatesCard}>
+            <Text style={[styles.sectionHeading, { fontSize: scaledFont(15, prefs) }]}>
+              Updates &amp; readiness
             </Text>
-            <Text style={styles.actionSub}>
-              {activeRoute
-                ? `${activeRoute.targetCenter.name} (${activeRoute.totalDistanceKm} km)`
-                : 'View hazards & safest evacuation route'}
-            </Text>
-          </View>
-        </TouchableOpacity>
 
-        <TouchableOpacity
-          style={[
-            styles.primaryAction,
-            isWide && styles.primaryActionWide,
-            { backgroundColor: COLORS.safe, minHeight: minH },
-          ]}
-          onPress={() => router.push('/mark-safe')}
-        >
-          <Ionicons name="checkmark-done-circle" size={22} color="#FFFFFF" />
-          <View style={styles.flexText}>
-            <Text style={[styles.actionTitle, { fontSize: scaledFont(14, prefs) }]}>
-              MARK AS SAFE
-            </Text>
-            <Text style={[styles.actionSub, { color: '#DCFCE7' }]}>
-              Record personal safety status &amp; notify family
-            </Text>
-          </View>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={[
-            styles.primaryAction,
-            isWide && styles.primaryActionWide,
-            { backgroundColor: COLORS.danger, minHeight: minH },
-          ]}
-          onPress={() => router.push('/hotlines')}
-        >
-          <Ionicons name="call" size={22} color="#FFFFFF" />
-          <View style={styles.flexText}>
-            <Text style={[styles.actionTitle, { fontSize: scaledFont(14, prefs) }]}>
-              Emergency Hotlines
-            </Text>
-            <Text style={[styles.actionSub, { color: '#FEE2E2' }]}>
-              Verified 911, NDRRMC, Daet Fire &amp; Hospitals
-            </Text>
-          </View>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={[
-            styles.primaryAction,
-            isWide && styles.primaryActionWide,
-            { backgroundColor: COLORS.info, minHeight: minH },
-          ]}
-          onPress={() => router.push('/(tabs)/family')}
-        >
-          <Ionicons name="people" size={22} color="#FFFFFF" />
-          <View style={styles.flexText}>
-            <Text style={[styles.actionTitle, { fontSize: scaledFont(14, prefs) }]}>
-              Family Location Sharing
-            </Text>
-            <Text style={[styles.actionSub, { color: '#E0F2FE' }]}>
-              {shareSession?.active
-                ? 'Active timed sharing — manage or revoke'
-                : 'Off by default — consent-based sharing'}
-            </Text>
-          </View>
-        </TouchableOpacity>
-      </View>
-
-      {/* Summary Telemetry Tiles — Shows Unavailable when no live snapshot exists */}
-      <View style={styles.summaryRow}>
-        <TouchableOpacity
-          style={styles.summaryTile}
-          onPress={() => router.push('/(tabs)/alerts')}
-        >
-          <Text style={styles.summaryNum}>
-            {hasLiveSnapshot ? String(hazards.length) : '—'}
-          </Text>
-          <Text style={styles.summaryLbl}>
-            {hasLiveSnapshot ? 'Active Hazards' : 'Hazards'}
-          </Text>
-          <Text style={styles.summaryNote}>
-            {hasLiveSnapshot ? `${unreadAlerts} unread` : 'Unavailable'}
-          </Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={styles.summaryTile}
-          onPress={() => router.push('/(tabs)/shelters')}
-        >
-          <Text style={styles.summaryNum}>
-            {hasLiveSnapshot ? String(openCentersCount) : '—'}
-          </Text>
-          <Text style={styles.summaryLbl}>
-            {hasLiveSnapshot ? 'Open Shelters' : 'Shelters'}
-          </Text>
-          <Text style={styles.summaryNote}>
-            {hasLiveSnapshot ? `of ${centers.length} listed` : 'Unavailable'}
-          </Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={styles.summaryTile}
-          onPress={() => router.push('/history')}
-        >
-          <Text style={styles.summaryNum}>{checkIns.length}</Text>
-          <Text style={styles.summaryLbl}>Check-Ins</Text>
-          <Text style={styles.summaryNote}>My history</Text>
-        </TouchableOpacity>
-      </View>
-
-      {/* Active Route Snapshot */}
-      {activeRoute && (
-        <SectionCard accessibilityPrefs={prefs} style={{ gap: 8 }}>
-          <View style={styles.rowBetween}>
-            <Text style={[styles.cardTitle, { fontSize: scaledFont(15, prefs) }]}>
-              Recommended Safe Destination
-            </Text>
-            <Badge
-              label={`Risk: ${activeRoute.riskLevel.toUpperCase()}`}
-              color={
-                activeRoute.riskLevel === 'low'
-                  ? COLORS.safe
-                  : activeRoute.riskLevel === 'high'
-                  ? COLORS.danger
-                  : COLORS.warning
-              }
-              bg={
-                activeRoute.riskLevel === 'low'
-                  ? COLORS.safeBg
-                  : activeRoute.riskLevel === 'high'
-                  ? COLORS.dangerBg
-                  : COLORS.warningBg
-              }
-            />
-          </View>
-          <Text style={[styles.destName, { fontSize: scaledFont(16, prefs) }]}>
-            {activeRoute.targetCenter.name}
-          </Text>
-          <Text style={styles.subText}>
-            {activeRoute.totalDistanceKm} km road • ~{activeRoute.estimatedWalkMinutes} min walk •{' '}
-            {formatCapacityDisplay(activeRoute.targetCenter)}
-          </Text>
-          <View style={styles.rowGap}>
             <TouchableOpacity
-              style={styles.navBtn}
-              onPress={() => router.push('/navigation')}
+              style={[styles.updateRow, { minHeight: minH }]}
+              onPress={() => router.push('/(tabs)/alerts')}
             >
-              <Ionicons name="compass" size={16} color="#FFFFFF" />
-              <Text style={styles.navBtnText}>Start Navigation</Text>
+              <Ionicons name="notifications-outline" size={20} color={COLORS.primary} />
+              <View style={styles.flexText}>
+                <Text style={[styles.updateTitle, { fontSize: scaledFont(14, prefs) }]}>
+                  {alerts.length > 0
+                    ? `${alerts.length} active ${alerts.length === 1 ? 'advisory' : 'advisories'}`
+                    : 'Disaster bulletins'}
+                </Text>
+                <Text style={styles.updateSub}>
+                  {dataSourceMode === 'demo'
+                    ? 'Review warnings and preparedness steps'
+                    : liveFeedReachable
+                    ? 'Live feed connected'
+                    : 'Check PAGASA and PHIVOLCS bulletins'}
+                </Text>
+              </View>
+              <Ionicons name="chevron-forward" size={18} color={COLORS.textMuted} />
             </TouchableOpacity>
-            <TouchableOpacity
-              style={styles.outlineBtn}
-              onPress={() =>
-                router.push({
-                  pathname: '/center/[id]',
-                  params: { id: activeRoute.targetCenter.id },
-                })
-              }
-            >
-              <Text style={styles.outlineBtnText}>Details</Text>
-            </TouchableOpacity>
-          </View>
-        </SectionCard>
-      )}
 
-      {/* Preparedness Controls */}
-      <SectionCard accessibilityPrefs={prefs} style={{ gap: 8 }}>
-        <Text style={[styles.cardTitle, { fontSize: scaledFont(15, prefs) }]}>
-          Preparedness &amp; Personal Controls
-        </Text>
-        <View style={styles.quickLinkWrap}>
-          {[
-            { label: 'Offline & Cache', icon: 'cloud-offline-outline' as const, path: '/offline' as const },
-            { label: 'Safety Profile', icon: 'person-outline' as const, path: '/profile' as const },
-            { label: 'Accessibility', icon: 'accessibility-outline' as const, path: '/accessibility' as const },
-            { label: 'History', icon: 'time-outline' as const, path: '/history' as const },
-            { label: 'Notifications', icon: 'notifications-outline' as const, path: '/notification-settings' as const },
-            { label: 'Settings', icon: 'settings-outline' as const, path: '/settings' as const },
-          ].map((item) => (
+            <View style={styles.rowDivider} />
+
             <TouchableOpacity
-              key={item.path}
-              style={styles.quickChip}
-              onPress={() => router.push(item.path)}
+              style={[styles.updateRow, { minHeight: minH }]}
+              onPress={() => router.push('/offline')}
             >
-              <Ionicons name={item.icon} size={16} color={COLORS.navy900} />
-              <Text style={styles.quickChipText}>{item.label}</Text>
+              <Ionicons name="cloud-offline-outline" size={20} color={COLORS.primary} />
+              <View style={styles.flexText}>
+                <Text style={[styles.updateTitle, { fontSize: scaledFont(14, prefs) }]}>
+                  {effectivelyOffline
+                    ? 'Offline mode active'
+                    : cacheSavedAt
+                    ? 'Offline pack saved'
+                    : 'Save for offline use'}
+                </Text>
+                <Text style={styles.updateSub}>
+                  {cacheSavedAt
+                    ? `Updated ${new Date(cacheSavedAt).toLocaleTimeString([], {
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })} · Hotlines and road map ready`
+                    : 'Keep road routes and verified hotlines ready without signal'}
+                </Text>
+              </View>
+              <Ionicons name="chevron-forward" size={18} color={COLORS.textMuted} />
             </TouchableOpacity>
-          ))}
+
+            <View style={styles.rowDivider} />
+
+            <TouchableOpacity
+              style={[styles.updateRow, { minHeight: minH }]}
+              onPress={() => router.push('/profile')}
+            >
+              <Ionicons name="person-outline" size={20} color={COLORS.primary} />
+              <View style={styles.flexText}>
+                <Text style={[styles.updateTitle, { fontSize: scaledFont(14, prefs) }]}>
+                  Safety profile &amp; accessibility
+                </Text>
+                <Text style={styles.updateSub}>
+                  {profile.accessibilityNeeds.length > 0
+                    ? `${profile.accessibilityNeeds.length} accessibility preference(s) active`
+                    : 'Set home barangay, mobility needs, or large text'}
+                </Text>
+              </View>
+              <Ionicons name="chevron-forward" size={18} color={COLORS.textMuted} />
+            </TouchableOpacity>
+
+            {dataSourceMode === 'live' && !liveFeedReachable && (
+              <>
+                <View style={styles.rowDivider} />
+                <View style={styles.officialRow}>
+                  <TouchableOpacity
+                    style={styles.officialLink}
+                    onPress={() =>
+                      Linking.openURL(OFFICIAL_AGENCY_REFERENCE_LINKS.pagasaProducts.url)
+                    }
+                  >
+                    <Text style={styles.officialLinkText}>PAGASA bulletins</Text>
+                    <Ionicons name="open-outline" size={14} color={COLORS.primary} />
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={styles.officialLink}
+                    onPress={() =>
+                      Linking.openURL(OFFICIAL_AGENCY_REFERENCE_LINKS.phivolcsEarthquake.url)
+                    }
+                  >
+                    <Text style={styles.officialLinkText}>PHIVOLCS updates</Text>
+                    <Ionicons name="open-outline" size={14} color={COLORS.primary} />
+                  </TouchableOpacity>
+                </View>
+              </>
+            )}
+          </SectionCard>
         </View>
-      </SectionCard>
+      </View>
 
       <SafetyDisclaimerCard accessibilityPrefs={prefs} />
     </ScrollView>
@@ -443,129 +473,266 @@ export default function CivilianDashboardScreen() {
 
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: COLORS.bg },
-  content: { padding: SPACING.md, paddingBottom: 36, gap: 12 },
-  contentWide: { maxWidth: 1120, width: '100%', alignSelf: 'center', padding: SPACING.lg },
+  content: {
+    padding: SPACING.lg,
+    paddingBottom: 32,
+    gap: 14,
+  },
+  contentWide: {
+    maxWidth: 1120,
+    width: '100%',
+    alignSelf: 'center',
+    padding: SPACING.xxl,
+    gap: 18,
+  },
   flexText: { flex: 1, flexShrink: 1 },
+
   urgentBanner: {
     backgroundColor: COLORS.danger,
     borderRadius: RADIUS.lg,
-    padding: 14,
+    padding: 15,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 12,
   },
-  urgentTitle: { color: '#FFFFFF', fontSize: 12, fontWeight: '900' },
-  urgentBody: { color: '#FEE2E2', fontSize: 12, marginTop: 2 },
-  rowBetween: {
-    flexDirection: 'row',
+  urgentIconWrap: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: 'rgba(255,255,255,0.18)',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-    flexWrap: 'wrap',
+    justifyContent: 'center',
   },
-  rowGap: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
-  greeting: { fontWeight: '900', color: COLORS.textPrimary },
-  subText: { color: COLORS.textSecondary, lineHeight: 17 },
-  locBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    backgroundColor: COLORS.surfaceMuted,
-    padding: 11,
-    borderRadius: RADIUS.md,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-  },
-  locTitle: { fontWeight: '800', color: COLORS.textPrimary },
-  smallBtn: {
-    backgroundColor: COLORS.navy900,
-    paddingHorizontal: 11,
-    paddingVertical: 8,
-    borderRadius: RADIUS.sm,
-  },
-  smallBtnText: { color: '#FFFFFF', fontSize: 12, fontWeight: '800' },
-  metaSmall: { fontSize: 11, color: COLORS.textMuted, fontWeight: '600' },
-  infoNoteBox: {
+  urgentTitle: { color: '#FFFFFF', fontWeight: '700' },
+  urgentBody: { color: '#FEE2E2', marginTop: 2, lineHeight: 18 },
+
+  advisoryStrip: {
     backgroundColor: COLORS.warningBg,
     borderColor: COLORS.warningBorder,
     borderWidth: 1,
     borderRadius: RADIUS.md,
-    padding: 10,
-    gap: 8,
-  },
-  infoNoteText: { fontSize: 12, color: '#78350F', lineHeight: 17 },
-  linkText: { fontSize: 12, fontWeight: '800', color: COLORS.info },
-  actionGrid: {
-    flexDirection: 'column',
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: 10,
   },
-  actionGridWide: {
+  advisoryStripCritical: {
+    backgroundColor: COLORS.dangerBg,
+    borderColor: COLORS.dangerBorder,
+  },
+  advisoryTitle: { color: COLORS.textPrimary, fontWeight: '700' },
+  advisorySub: { color: COLORS.textSecondary, fontSize: 12, marginTop: 1 },
+
+  locationBar: {
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.lg,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    paddingVertical: 10,
+    paddingLeft: 12,
+    paddingRight: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  locationMain: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    minHeight: 40,
+  },
+  locationIconWrap: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: COLORS.primarySoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  locationTitle: { fontWeight: '700', color: COLORS.textPrimary },
+  locationSub: { color: COLORS.textSecondary, marginTop: 1 },
+  locationActionBtn: {
+    minHeight: 40,
+    paddingHorizontal: 14,
+    borderRadius: RADIUS.sm,
+    backgroundColor: COLORS.primarySoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  locationActionText: {
+    color: COLORS.primaryDark,
+    fontSize: 13,
+    fontWeight: '700',
+  },
+
+  mainLayout: { gap: 14 },
+  mainLayoutWide: { flexDirection: 'row', alignItems: 'flex-start', gap: 18 },
+  routeColumn: {},
+  routeColumnWide: { flex: 1.1 },
+  sideColumn: { gap: 14 },
+  sideColumnWide: { flex: 0.9 },
+
+  heroCard: {
+    padding: 0,
+    overflow: 'hidden',
+    borderRadius: RADIUS.xl,
+  },
+  heroImageWrap: {
+    width: '100%',
+    height: 150,
+    backgroundColor: '#CBEAE3',
+  },
+  heroImageWrapWide: {
+    height: 196,
+  },
+  heroImage: {
+    width: '100%',
+    height: '100%',
+  },
+  heroBody: {
+    padding: 20,
+    gap: 10,
+  },
+  riskInline: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  riskDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+  },
+  riskLabel: {
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  riskSep: { color: COLORS.textMuted, fontSize: 13 },
+  riskMeta: { fontSize: 13, color: COLORS.textSecondary },
+  heroTitle: {
+    fontWeight: '800',
+    color: COLORS.textPrimary,
+    letterSpacing: -0.4,
+    lineHeight: 26,
+  },
+  heroSub: {
+    color: COLORS.textSecondary,
+    lineHeight: 20,
+  },
+  heroCtaRow: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 6,
+  },
+  primaryCta: {
+    backgroundColor: COLORS.primaryDark,
+    borderRadius: RADIUS.md,
+    paddingHorizontal: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  primaryCtaText: {
+    color: '#FFFFFF',
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  secondaryCta: {
+    backgroundColor: COLORS.surfaceMuted,
+    borderWidth: 1,
+    borderColor: COLORS.borderStrong,
+    borderRadius: RADIUS.md,
+    paddingHorizontal: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  secondaryCtaText: {
+    color: COLORS.textPrimary,
+    fontSize: 14,
+    fontWeight: '600',
+  },
+
+  quickGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 12,
   },
-  primaryAction: {
-    width: '100%',
+  quickCard: {
+    width: '48%',
+    flexGrow: 1,
+    backgroundColor: COLORS.surface,
     borderRadius: RADIUS.lg,
-    paddingVertical: 14,
-    paddingHorizontal: 14,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    padding: 16,
+    gap: 6,
+    justifyContent: 'center',
+  },
+  quickIconCircle: {
+    width: 40,
+    height: 40,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 4,
+  },
+  quickTitle: {
+    fontWeight: '700',
+    color: COLORS.textPrimary,
+  },
+  quickSub: {
+    color: COLORS.textSecondary,
+  },
+
+  updatesCard: {
+    paddingVertical: 16,
+    paddingHorizontal: 18,
+    gap: 4,
+  },
+  sectionHeading: {
+    fontWeight: '700',
+    color: COLORS.textPrimary,
+    marginBottom: 6,
+  },
+  updateRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-  },
-  primaryActionWide: {
-    width: undefined,
-    flexBasis: '48%',
-    flexGrow: 1,
-  },
-  actionTitle: { color: '#FFFFFF', fontWeight: '900' },
-  actionSub: { color: '#CBD5E1', fontSize: 12, marginTop: 2, lineHeight: 16 },
-  summaryRow: { flexDirection: 'row', gap: 10 },
-  summaryTile: {
-    flex: 1,
-    backgroundColor: COLORS.surface,
-    borderRadius: RADIUS.md,
-    paddingVertical: 12,
-    paddingHorizontal: 8,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    alignItems: 'center',
-  },
-  summaryNum: { fontSize: 20, fontWeight: '900', color: COLORS.navy900 },
-  summaryLbl: { fontSize: 12, fontWeight: '800', color: COLORS.textPrimary, marginTop: 2, textAlign: 'center' },
-  summaryNote: { fontSize: 11, color: COLORS.textMuted, textAlign: 'center' },
-  cardTitle: { fontWeight: '800', color: COLORS.textPrimary },
-  destName: { fontWeight: '900', color: COLORS.navy900 },
-  navBtn: {
-    backgroundColor: COLORS.safe,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderRadius: RADIUS.md,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  navBtnText: { color: '#FFFFFF', fontSize: 12, fontWeight: '800' },
-  outlineBtn: {
-    borderWidth: 1,
-    borderColor: COLORS.borderStrong,
-    backgroundColor: COLORS.surface,
-    paddingHorizontal: 11,
     paddingVertical: 8,
-    borderRadius: RADIUS.sm,
   },
-  outlineBtnText: { color: COLORS.navy900, fontSize: 12, fontWeight: '700' },
-  quickLinkWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  quickChip: {
+  updateTitle: {
+    fontWeight: '600',
+    color: COLORS.textPrimary,
+  },
+  updateSub: {
+    fontSize: 12,
+    color: COLORS.textSecondary,
+    marginTop: 1,
+    lineHeight: 17,
+  },
+  rowDivider: {
+    height: 1,
+    backgroundColor: COLORS.border,
+  },
+  officialRow: {
+    flexDirection: 'row',
+    gap: 16,
+    paddingTop: 10,
+    flexWrap: 'wrap',
+  },
+  officialLink: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    backgroundColor: COLORS.surfaceMuted,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    paddingHorizontal: 11,
-    paddingVertical: 9,
-    borderRadius: RADIUS.md,
+    gap: 5,
+    minHeight: 36,
   },
-  quickChipText: { fontSize: 12, fontWeight: '700', color: COLORS.navy900 },
+  officialLinkText: {
+    color: COLORS.primary,
+    fontSize: 13,
+    fontWeight: '600',
+  },
 });
