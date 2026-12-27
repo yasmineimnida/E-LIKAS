@@ -98,6 +98,7 @@ export default function EvacuationCenterLocatorScreen() {
     <ScrollView
       style={styles.page}
       contentContainerStyle={[styles.content, isWide && styles.contentWide]}
+      showsVerticalScrollIndicator={false}
     >
       <SectionCard accessibilityPrefs={prefs} style={{ gap: 12, padding: 16 }}>
         <View style={styles.searchWrap}>

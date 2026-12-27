@@ -78,7 +78,11 @@ export default function CivilianSafetyProfileScreen() {
   };
 
   return (
-    <ScrollView style={styles.page} contentContainerStyle={styles.content}>
+    <ScrollView
+      style={styles.page}
+      contentContainerStyle={styles.content}
+      showsVerticalScrollIndicator={false}
+    >
       <SectionCard accessibilityPrefs={prefs} style={{ gap: 14 }}>
         <View style={styles.rowBetween}>
           <Text style={[styles.subText, { flex: 1 }]}>

@@ -68,6 +68,7 @@ export default function HazardAlertsScreen() {
     <ScrollView
       style={styles.page}
       contentContainerStyle={[styles.content, isWide && styles.contentWide]}
+      showsVerticalScrollIndicator={false}
     >
       {/* Monitoring Controls & Official Links */}
       <SectionCard accessibilityPrefs={prefs} style={{ gap: 14 }}>

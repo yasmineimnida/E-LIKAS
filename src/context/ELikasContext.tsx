@@ -61,6 +61,10 @@ import {
   subscribeFirebaseAuth,
 } from '../services/firebaseConfig';
 import {
+  isDemonstrationRoute,
+  sanitizePublicDisasterCacheForLive,
+} from '../services/snapshotValidation';
+import {
   buildConsentShareSmsText,
   composeSmsToContacts,
   requestNotificationPermissionStatus,
@@ -637,18 +641,41 @@ export const ELikasProvider: React.FC<{ children: React.ReactNode }> = ({
       setStorageError(readErr);
 
       if (publicCache) {
-        setHasCompletedOnboarding(publicCache.hasCompletedOnboarding);
-        setLiveHazards(publicCache.hazards);
-        setLiveCenters(publicCache.centers);
-        setLiveRoads(publicCache.roads);
-        setLiveAlerts(publicCache.alerts);
-        // Always restore into standard live mode so demo never bleeds across sessions
+        const { sanitized, wasMigrated } =
+          sanitizePublicDisasterCacheForLive(publicCache);
+        setHasCompletedOnboarding(sanitized.hasCompletedOnboarding);
+        setLiveHazards(sanitized.hazards);
+        setLiveCenters(sanitized.centers);
+        // Restore base local road topology if an old demo cache was rejected/stripped
+        setLiveRoads(
+          sanitized.roads.length > 0
+            ? sanitized.roads
+            : CAMARINES_NORTE_BASE_ROAD_SEGMENTS
+        );
+        setLiveAlerts(sanitized.alerts);
         setDataSourceModeState('live');
         setDemoOrigin(null);
         setDemoCheckIns([]);
-        setNotifiedAlertIds(publicCache.notifiedAlertIds || []);
-        setLastLiveDataFetchedAt(publicCache.lastLiveDataFetchedAt);
-        setCacheSavedAt(publicCache.cachedAt);
+        setNotifiedAlertIds(sanitized.notifiedAlertIds || []);
+        setLastLiveDataFetchedAt(sanitized.lastLiveDataFetchedAt);
+        setCacheSavedAt(sanitized.cachedAt);
+        if (wasMigrated) {
+          savePublicDisasterCache({
+            scopeId: sanitized.scopeId,
+            dataSourceMode: 'live',
+            hasCompletedOnboarding: sanitized.hasCompletedOnboarding,
+            hazards: sanitized.hazards,
+            centers: sanitized.centers,
+            roads:
+              sanitized.roads.length > 0
+                ? sanitized.roads
+                : CAMARINES_NORTE_BASE_ROAD_SEGMENTS,
+            alerts: sanitized.alerts,
+            notifiedAlertIds: sanitized.notifiedAlertIds,
+            lastLiveDataFetchedAt: sanitized.lastLiveDataFetchedAt,
+            cachedAt: sanitized.cachedAt,
+          }).catch(() => {});
+        }
       } else {
         setHasCompletedOnboarding(targetMode === 'authenticated');
         setCacheSavedAt(null);
@@ -671,7 +698,10 @@ export const ELikasProvider: React.FC<{ children: React.ReactNode }> = ({
             : sensitiveState.lastLocation;
         setLiveLocation(restoredLoc);
         setOfflineWriteQueue(sensitiveState.offlineWriteQueue);
-        if (sensitiveState.lastRoute) {
+        if (
+          sensitiveState.lastRoute &&
+          !isDemonstrationRoute(sensitiveState.lastRoute)
+        ) {
           previousRouteRef.current = sensitiveState.lastRoute;
         }
       } else {
@@ -1209,7 +1239,7 @@ export const ELikasProvider: React.FC<{ children: React.ReactNode }> = ({
           lng: 122.9825,
           accuracyMeters: null,
           source: 'demo_preset',
-          label: 'Bagasbas coast (Sample origin)',
+          label: 'Bagasbas coast',
           updatedAt: new Date(now).toISOString(),
         });
         setDataSourceModeState('demo');
@@ -1388,7 +1418,7 @@ export const ELikasProvider: React.FC<{ children: React.ReactNode }> = ({
       lng: 122.9825,
       accuracyMeters: null,
       source: 'demo_preset',
-      label: 'Bagasbas coast (Sample origin)',
+      label: 'Bagasbas coast',
       updatedAt: new Date(now).toISOString(),
     });
     setDataSourceModeState('demo');
@@ -1408,8 +1438,7 @@ export const ELikasProvider: React.FC<{ children: React.ReactNode }> = ({
     setDemoAlerts([]);
     setDemoCheckIns([]);
     setDataSourceModeState('live');
-    showToast('Returned to standard mode', 'Sample data and sample origin cleared.', 'info');
-  }, [showToast]);
+  }, []);
 
   const setDataSourceMode = useCallback(
     (mode: DataSourceMode) => {
@@ -2176,12 +2205,23 @@ export const ELikasProvider: React.FC<{ children: React.ReactNode }> = ({
       composeSmsForContacts: boolean;
     }): Promise<PersonalCheckIn> => {
       if (dataSourceMode === 'demo') {
-        showToast(
-          'Practice only',
-          'Real check-ins and family notifications are paused in demo mode. Exit demo first.',
-          'info'
-        );
-        throw new Error('Practice only: exit demo mode to record a real safety check-in.');
+        const now = new Date().toISOString();
+        const practiceCenter =
+          demoCenters.find((c) => c.id === params.centerId) ?? null;
+        return {
+          id: `practice_${Date.now()}`,
+          ownerUid: authSession.uid,
+          status: params.status,
+          centerId: practiceCenter?.id ?? null,
+          centerName: practiceCenter?.name ?? null,
+          includeLocationConsent: false,
+          location: null,
+          note: params.note.trim(),
+          notifiedContactIds: [],
+          syncStatus: 'local_only',
+          createdAt: now,
+          updatedAt: now,
+        };
       }
       const now = new Date().toISOString();
       // Strictly match only non-demonstration shelters and actual live location
@@ -2274,6 +2314,7 @@ export const ELikasProvider: React.FC<{ children: React.ReactNode }> = ({
     },
     [
       dataSourceMode,
+      demoCenters,
       liveCenters,
       liveLocation,
       authSession.uid,

@@ -1,4 +1,23 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+import {
+  buildPrepared3DScene,
+  clipSegmentToCircle2D,
+  partitionSegmentByHazards,
+  projectWorldPoint3D,
+} from '../src/components/map3d/scene3dEngine.ts';
+import {
+  paintPrepared3DScene,
+  projectPoint3DInline,
+  resolve3DHitTarget,
+  type Scene3DTargets,
+} from '../src/components/map3d/canvas3dPainter.ts';
+import {
+  buildNative3DWebViewHtml,
+  serializeSafeInlineJson,
+  SHARED_3D_CANVAS_RUNTIME_JS,
+} from '../src/components/map3d/sharedCanvasRuntime.ts';
 import {
   CAMARINES_NORTE_BASE_ROAD_SEGMENTS,
   CAMARINES_NORTE_ROAD_NODES,
@@ -18,6 +37,7 @@ import {
 } from '../src/engine/aiRoutingEngine.ts';
 import {
   isSafeTokenTransportUrl,
+  sanitizePublicDisasterCacheForLive,
   validateBackendSnapshot,
 } from '../src/services/snapshotValidation.ts';
 import { formatCapacityDisplay } from '../src/theme/tokens.ts';
@@ -575,4 +595,551 @@ function makeProv(overrides: Partial<ProvenanceMetadata> = {}): ProvenanceMetada
   console.log('[PASS 10] Offline queue deduplication & whitelist enforcement verified');
 }
 
-console.log('\nALL 10 CLIENT & ROUTING REGRESSION SUITES PASSED!');
+// =============================================================================
+// REGRESSION 11: Legacy v3 Demo Public Cache Migration & Mixed Cache Sanitization
+// =============================================================================
+{
+  const demoHazards = buildDemoHazardZones(NOW_MS);
+  const demoAlerts = buildDemoAlerts(NOW_MS);
+  const demoCenters = buildDemoEvacuationCenters(NOW_MS);
+  const demoRoads = buildDemoRoadSegments(CAMARINES_NORTE_BASE_ROAD_SEGMENTS, NOW_MS);
+
+  // Case A: Old persisted v3 cache saved while in `dataSourceMode: 'demo'`
+  const legacyDemoCache = {
+    version: 3,
+    scopeId: 'guest',
+    dataSourceMode: 'demo' as const,
+    hasCompletedOnboarding: true,
+    hazards: demoHazards,
+    centers: demoCenters,
+    roads: demoRoads,
+    alerts: demoAlerts,
+    notifiedAlertIds: ['DEMO-PAGASA-001', 'OFFICIAL-2026-01'],
+    lastLiveDataFetchedAt: FRESH_FETCHED,
+    cachedAt: FRESH_FETCHED,
+  };
+
+  const migratedDemo = sanitizePublicDisasterCacheForLive(legacyDemoCache);
+  assert.equal(migratedDemo.wasMigrated, true);
+  assert.equal(migratedDemo.sanitized.version, 3, 'Must NOT bump shared storage version');
+  assert.equal(migratedDemo.sanitized.dataSourceMode, 'live');
+  assert.equal(migratedDemo.sanitized.hasCompletedOnboarding, true, 'Must preserve valid settings');
+  assert.equal(migratedDemo.sanitized.hazards.length, 0, 'Old demo hazards must be rejected');
+  assert.equal(migratedDemo.sanitized.alerts.length, 0, 'Old demo alerts must be rejected');
+  assert.equal(migratedDemo.sanitized.centers.length, 0, 'Old demo centers must be rejected');
+  assert.equal(migratedDemo.sanitized.roads.length, 0, 'Old demo roads must be rejected');
+  assert.equal(migratedDemo.sanitized.lastLiveDataFetchedAt, null);
+  assert.deepEqual(migratedDemo.sanitized.notifiedAlertIds, ['OFFICIAL-2026-01']);
+
+  // Case B: Mixed v3 live cache containing BOTH genuine live records AND leaked demonstration records
+  const genuineLiveHazard: HazardZone = {
+    id: 'hz_live_pagasa_01',
+    name: 'Verified PAGASA Flood Advisory',
+    type: 'flood',
+    severity: 'high',
+    center: { lat: 14.12, lng: 122.96 },
+    radiusMeters: 500,
+    municipality: 'Daet',
+    affectedBarangays: ['Gahonon'],
+    description: 'Verified official hazard record.',
+    precautionaryActions: ['Avoid low crossings.'],
+    isOfficialAdvisory: true,
+    provenance: makeProv({ dataOrigin: 'official_api', sourceName: 'PAGASA' }),
+  };
+
+  const mixedCache = {
+    version: 3,
+    scopeId: 'user_alice',
+    dataSourceMode: 'live' as const,
+    hasCompletedOnboarding: true,
+    hazards: [genuineLiveHazard, demoHazards[0]],
+    centers: [demoCenters[0]],
+    roads: [CAMARINES_NORTE_BASE_ROAD_SEGMENTS[0], demoRoads[0]],
+    alerts: [demoAlerts[0]],
+    notifiedAlertIds: ['OFFICIAL-2026-02', 'DEMO-PAGASA-001'],
+    lastLiveDataFetchedAt: FRESH_FETCHED,
+    cachedAt: FRESH_FETCHED,
+  };
+
+  const cleanedMixed = sanitizePublicDisasterCacheForLive(mixedCache);
+  assert.equal(cleanedMixed.wasMigrated, true);
+  assert.equal(cleanedMixed.sanitized.version, 3);
+  assert.equal(cleanedMixed.sanitized.hazards.length, 1);
+  assert.equal(cleanedMixed.sanitized.hazards[0].id, 'hz_live_pagasa_01');
+  assert.equal(cleanedMixed.sanitized.centers.length, 0);
+  assert.equal(cleanedMixed.sanitized.roads.length, 1);
+  assert.equal(cleanedMixed.sanitized.roads[0].id, CAMARINES_NORTE_BASE_ROAD_SEGMENTS[0].id);
+  assert.equal(cleanedMixed.sanitized.alerts.length, 0);
+  assert.equal(cleanedMixed.sanitized.lastLiveDataFetchedAt, FRESH_FETCHED);
+  assert.deepEqual(cleanedMixed.sanitized.notifiedAlertIds, ['OFFICIAL-2026-02']);
+  console.log('[PASS 11] Legacy v3 demo cache rejection & mixed cache sanitization verified (version=3 preserved)');
+}
+
+// =============================================================================
+// REGRESSION 12: 3D Metric Hazard Clipping & Multi-Hazard Overlap ID Preservation
+// =============================================================================
+{
+  // Crossing segment whose BOTH endpoints lie outside the hazard circle
+  const hit = clipSegmentToCircle2D(-1000, 0, 1000, 0, 0, 0, 400);
+  assert.ok(hit, 'Segment crossing through circle with exterior endpoints must intersect');
+  assert.ok(Math.abs(hit.tStart - 0.3) < 1e-6, `Expected tStart ~0.3, got ${hit.tStart}`);
+  assert.ok(Math.abs(hit.tEnd - 0.7) < 1e-6, `Expected tEnd ~0.7, got ${hit.tEnd}`);
+
+  // Non-intersecting segment far away
+  assert.equal(clipSegmentToCircle2D(-1000, 600, 1000, 600, 0, 0, 400), null);
+
+  // Overlapping two-hazard check: critical + moderate overlapping on the same road & route!
+  const overlapPart = partitionSegmentByHazards(-1000, 0, 1000, 0, [
+    { id: 'hz_crit', cx: -50, cy: 0, radiusMeters: 400, severity: 'critical' },
+    { id: 'hz_mod', cx: 100, cy: 0, radiusMeters: 350, severity: 'moderate' },
+  ]);
+  assert.equal(overlapPart.hits.length, 2, 'Unmerged hits must preserve BOTH overlapping hazards');
+  assert.deepEqual(
+    overlapPart.hits.map((h) => h.hazardId).sort(),
+    ['hz_crit', 'hz_mod']
+  );
+  assert.equal(overlapPart.inside.length, 1, 'Visual union should merge overlapping spans cleanly');
+  assert.deepEqual(
+    overlapPart.inside[0].hazardIds.sort(),
+    ['hz_crit', 'hz_mod'],
+    'Merged visual span must also retain both hazard IDs'
+  );
+  assert.equal(overlapPart.outside.length, 2, 'Should leave two clean outside spans on either end');
+
+  // Full 3D scene verification: road & route crossing two overlapping hazards
+  // NEITHER hazard may falsely claim "Avoided by your current route"!
+  const overlapNodes: RoadNode[] = [
+    { id: 'o_a', label: 'West', municipality: 'Daet', barangay: 'West', lat: 14.115, lng: 122.945, elevationMeters: 10, terrainType: 'urban_flat' },
+    { id: 'o_b', label: 'East', municipality: 'Daet', barangay: 'East', lat: 14.115, lng: 122.965, elevationMeters: 18, terrainType: 'inland_elevated' },
+  ];
+  const overlapSegs: RoadSegment[] = [
+    {
+      id: 'seg_cross_both',
+      name: 'Cross-Overlapping Rd',
+      fromNodeId: 'o_a',
+      toNodeId: 'o_b',
+      distanceKm: 2.15,
+      isBridge: false,
+      isElevated: false,
+      pavedForWheelchair: true,
+      status: 'passable',
+      floodDepthCm: null,
+      conditionNote: '',
+      provenance: makeProv(),
+    },
+  ];
+  const overlapHazards: HazardZone[] = [
+    {
+      id: 'hz_overlap_crit',
+      name: 'Critical Flood Overlap',
+      type: 'flood',
+      severity: 'critical',
+      center: { lat: 14.115, lng: 122.954 },
+      radiusMeters: 450,
+      municipality: 'Daet',
+      affectedBarangays: ['West'],
+      description: 'Critical flood',
+      precautionaryActions: ['Avoid'],
+      isOfficialAdvisory: false,
+      provenance: makeProv(),
+    },
+    {
+      id: 'hz_overlap_mod',
+      name: 'Moderate Fire Overlap',
+      type: 'fire',
+      severity: 'moderate',
+      center: { lat: 14.115, lng: 122.956 },
+      radiusMeters: 350,
+      municipality: 'Daet',
+      affectedBarangays: ['East'],
+      description: 'Moderate fire',
+      precautionaryActions: ['Keep clear'],
+      isOfficialAdvisory: false,
+      provenance: makeProv(),
+    },
+  ];
+  const overlapCenter: EvacuationCenter = {
+    id: 'ec_overlap',
+    name: 'East Shelter',
+    municipality: 'Daet',
+    barangay: 'East',
+    address: 'East',
+    lat: 14.115,
+    lng: 122.965,
+    nearestNodeId: 'o_b',
+    elevationMeters: 18,
+    capacity: 200,
+    currentOccupancy: 10,
+    operationalStatus: 'open',
+    lastVerifiedAt: FRESH_ISSUED,
+    equippedFor: ['flood', 'fire'],
+    facilities: [],
+    accessibility: {
+      pwdRamp: true,
+      medicalStation: true,
+      prenatalCare: true,
+      elderlyPriority: true,
+      backupPower: true,
+      cleanWater: true,
+    },
+    contactNumber: null,
+    notes: '',
+    provenance: makeProv(),
+  };
+
+  const overlapScene = buildPrepared3DScene({
+    userLocation: { lat: 14.115, lng: 122.945 },
+    roadNodes: overlapNodes,
+    roadSegments: overlapSegs,
+    hazards: overlapHazards,
+    centers: [overlapCenter],
+    calculatedRoute: {
+      id: 'rt_overlap',
+      disasterType: 'flood',
+      targetCenter: overlapCenter,
+      nodeIds: ['o_a', 'o_b'],
+      segmentIds: ['seg_cross_both'],
+      polyline: [
+        { lat: 14.115, lng: 122.945 },
+        { lat: 14.115, lng: 122.965 },
+      ],
+      steps: [],
+      totalDistanceKm: 2.15,
+      estimatedWalkMinutes: 25,
+      estimatedVehicleMinutes: 5,
+      elevationGainMeters: 8,
+      riskLevel: 'high',
+      hazardIntersectionCount: 2,
+      avoidedHazards: [],
+      deterministicExplanation: [],
+      uncertaintyNotes: [],
+      alternativesConsidered: [],
+      generatedAt: FRESH_FETCHED,
+    },
+    layers: { hazards: true, terrain: true, roads: true, centers: true, route: true },
+  });
+
+  const critVol = overlapScene.hazardVolumes.find((v) => v.id === 'hz_overlap_crit');
+  const modVol = overlapScene.hazardVolumes.find((v) => v.id === 'hz_overlap_mod');
+  assert.ok(critVol && modVol, 'Both overlapping hazard volumes must exist');
+  assert.equal(critVol.impactedRoadCount, 1);
+  assert.equal(modVol.impactedRoadCount, 1, 'Overlapped lower-severity hazard MUST retain its road count');
+  assert.equal(critVol.intersectsActiveRoute, true);
+  assert.equal(modVol.intersectsActiveRoute, true, 'Overlapped lower-severity hazard MUST NOT falsely say avoided');
+  assert.ok(critVol.routeOverlapMeters > 700);
+  assert.ok(modVol.routeOverlapMeters > 550);
+  assert.ok(!/avoided/i.test(modVol.routeImpactSummary));
+  console.log('[PASS 12] Metric hazard clipping & multi-hazard overlap ID preservation verified');
+}
+
+// =============================================================================
+// REGRESSION 13: Demo Scene Exact Per-Hazard Road Counts & Bagasbas Route (~883m Surge Only)
+// =============================================================================
+{
+  const demoHazards = buildDemoHazardZones(NOW_MS);
+  const demoCenters = buildDemoEvacuationCenters(NOW_MS);
+  const demoRoads = buildDemoRoadSegments(CAMARINES_NORTE_BASE_ROAD_SEGMENTS, NOW_MS);
+  const bagasbasStart = { lat: 14.1358, lng: 122.9836 };
+
+  const routeRes = calculateDeterministicEvacuationRoute({
+    userLocation: bagasbasStart,
+    disasterType: 'flood',
+    accessibilityNeeds: [],
+    nodes: CAMARINES_NORTE_ROAD_NODES,
+    segments: demoRoads,
+    hazards: demoHazards,
+    centers: demoCenters,
+    nowMs: NOW_MS,
+  });
+  assert.equal(routeRes.status, 'route_found', 'Default Bagasbas demo route must succeed');
+
+  const demoScene = buildPrepared3DScene({
+    userLocation: bagasbasStart,
+    userLocationLabel: 'Bagasbas coast',
+    roadNodes: CAMARINES_NORTE_ROAD_NODES,
+    roadSegments: demoRoads,
+    hazards: demoHazards,
+    centers: demoCenters,
+    calculatedRoute: routeRes.route,
+    layers: { hazards: true, terrain: true, roads: true, centers: true, route: true },
+  });
+
+  const byId = Object.fromEntries(demoScene.hazardVolumes.map((h) => [h.id, h]));
+  assert.equal(byId.demo_hz_daet_river.impactedRoadCount, 5, 'Flood zone must report 5 impacted roads');
+  assert.equal(byId.demo_hz_bagasbas_surge.impactedRoadCount, 1, 'Storm surge zone must report 1 impacted road');
+  assert.equal(byId.demo_hz_market_fire.impactedRoadCount, 3, 'Fire zone must report 3 impacted roads (r_bridge_plaza, r_plaza_capitol, r_plaza_borabod)');
+  assert.equal(byId.demo_hz_heat_pocket.impactedRoadCount, 4, 'Heat zone must report 4 impacted roads');
+
+  assert.equal(byId.demo_hz_bagasbas_surge.intersectsActiveRoute, true, 'Default Bagasbas route starts inside Bagasbas storm surge');
+  assert.ok(
+    byId.demo_hz_bagasbas_surge.routeOverlapMeters >= 860 &&
+      byId.demo_hz_bagasbas_surge.routeOverlapMeters <= 910,
+    `Expected Bagasbas route overlap ~883 m inside storm surge, got ${byId.demo_hz_bagasbas_surge.routeOverlapMeters} m`
+  );
+  assert.equal(byId.demo_hz_daet_river.intersectsActiveRoute, false);
+  assert.equal(byId.demo_hz_market_fire.intersectsActiveRoute, false);
+  assert.equal(byId.demo_hz_heat_pocket.intersectsActiveRoute, false);
+  assert.ok(demoScene.hazardRoads.length > 0, 'Demo scene must produce highlighted road segments clipped inside hazards');
+  assert.ok(demoScene.normalRoute.length > 0, 'Demo scene must produce safe teal route segments');
+  assert.ok(demoScene.hazardRoute.length > 0, 'Demo scene must highlight the Bagasbas surge departure segment');
+
+  // Verify visual hazards layer toggle OFF still preserves accurate inspector counts
+  const hiddenLayerScene = buildPrepared3DScene({
+    userLocation: bagasbasStart,
+    roadNodes: CAMARINES_NORTE_ROAD_NODES,
+    roadSegments: demoRoads,
+    hazards: demoHazards,
+    centers: demoCenters,
+    calculatedRoute: routeRes.route,
+    layers: { hazards: false, terrain: true, roads: true, centers: true, route: true },
+  });
+  const hiddenFire = hiddenLayerScene.hazardVolumes.find((h) => h.id === 'demo_hz_market_fire');
+  assert.equal(hiddenFire?.impactedRoadCount, 3, 'Hiding hazard visual layer must not drop road impact counts');
+  console.log(
+    `[PASS 13] Demo exact counts verified (flood=5, surge=1, fire=3, heat=4; Bagasbas route=${byId.demo_hz_bagasbas_surge.routeOverlapMeters}m inside surge only)`
+  );
+}
+
+// =============================================================================
+// REGRESSION 14: 3D Projection Math, Invalid Geometry Resilience & Empty Live Honesty
+// =============================================================================
+{
+  const cam = { yawDeg: -22, pitchDeg: 43, zoom: 1.08, panX: 0, panY: 0 };
+  const lowPt = projectWorldPoint3D({ x: 200, y: 100, z: 0 }, cam, 360, 370, 2800);
+  const highPt = projectWorldPoint3D({ x: 200, y: 100, z: 320 }, cam, 360, 370, 2800);
+  assert.equal(lowPt.valid, true);
+  assert.equal(highPt.valid, true);
+  assert.ok(highPt.y < lowPt.y, 'Higher 3D elevation Z must project visibly higher (smaller screen Y)');
+
+  const rotPt = projectWorldPoint3D({ x: 500, y: 0, z: 50 }, { ...cam, yawDeg: 45 }, 360, 370, 2800);
+  const basePt = projectWorldPoint3D({ x: 500, y: 0, z: 50 }, cam, 360, 370, 2800);
+  assert.ok(Math.hypot(rotPt.x - basePt.x, rotPt.y - basePt.y) > 20, 'Yaw rotation must move projected point');
+
+  const zoomPt = projectWorldPoint3D({ x: 500, y: 0, z: 50 }, { ...cam, zoom: 2.0 }, 360, 370, 2800);
+  assert.ok(Math.abs(zoomPt.x - 180) > Math.abs(basePt.x - 180), 'Zoom increase must expand distance from screen center');
+
+  // Invalid inputs must return valid:false without NaN
+  assert.equal(projectWorldPoint3D({ x: NaN, y: 0, z: 0 }, cam, 360, 370, 2800).valid, false);
+  assert.equal(projectWorldPoint3D({ x: 0, y: 0, z: 0 }, cam, 0, 370, 2800).valid, false);
+  assert.equal(projectWorldPoint3D({ x: 0, y: -999999, z: 0 }, cam, 360, 370, 2800).valid, false);
+
+  // Invalid geometry filtering + empty live honesty (no fake hazards)
+  const messyScene = buildPrepared3DScene({
+    userLocation: { lat: NaN, lng: 122.95 },
+    roadNodes: [
+      { id: 'bad_n', label: 'Bad', municipality: 'Daet', barangay: 'X', lat: Infinity, lng: 122.9, elevationMeters: 5, terrainType: 'coastal' },
+    ],
+    roadSegments: [],
+    hazards: [
+      {
+        id: 'bad_hz_r',
+        name: 'Zero radius',
+        type: 'flood',
+        severity: 'high',
+        center: { lat: 14.12, lng: 122.96 },
+        radiusMeters: 0,
+        municipality: 'Daet',
+        affectedBarangays: [],
+        description: '',
+        precautionaryActions: [],
+        isOfficialAdvisory: false,
+        provenance: makeProv(),
+      },
+      {
+        id: 'bad_hz_nan',
+        name: 'NaN center',
+        type: 'flood',
+        severity: 'high',
+        center: { lat: 14.12, lng: NaN },
+        radiusMeters: 500,
+        municipality: 'Daet',
+        affectedBarangays: [],
+        description: '',
+        precautionaryActions: [],
+        isOfficialAdvisory: false,
+        provenance: makeProv(),
+      },
+    ],
+    centers: [],
+    calculatedRoute: null,
+    layers: { hazards: true, terrain: true, roads: true, centers: true, route: true },
+  });
+  assert.equal(messyScene.hazardVolumes.length, 0, 'Invalid & empty live hazards must produce zero fabricated volumes');
+  assert.equal(messyScene.userPin, null);
+  assert.equal(messyScene.hasValidTerrain, false);
+  console.log('[PASS 14] 3D projection math, invalid geometry safety & empty-live honesty verified');
+}
+
+// =============================================================================
+// REGRESSION 15: Hermes-Safe Static WebView Runtime Parity & All 4 Hazards Tappable at 390px
+// =============================================================================
+{
+  const demoHazards = buildDemoHazardZones(NOW_MS);
+  const demoCenters = buildDemoEvacuationCenters(NOW_MS);
+  const demoRoads = buildDemoRoadSegments(CAMARINES_NORTE_BASE_ROAD_SEGMENTS, NOW_MS);
+  const bagasbasStart = { lat: 14.1358, lng: 122.9836 };
+  const routeRes = calculateDeterministicEvacuationRoute({
+    userLocation: bagasbasStart,
+    disasterType: 'flood',
+    accessibilityNeeds: [],
+    nodes: CAMARINES_NORTE_ROAD_NODES,
+    segments: demoRoads,
+    hazards: demoHazards,
+    centers: demoCenters,
+    nowMs: NOW_MS,
+  });
+  assert.equal(routeRes.status, 'route_found');
+
+  const demoScene = buildPrepared3DScene({
+    userLocation: bagasbasStart,
+    userLocationLabel: 'Bagasbas coast',
+    roadNodes: CAMARINES_NORTE_ROAD_NODES,
+    roadSegments: demoRoads,
+    hazards: demoHazards,
+    centers: demoCenters,
+    calculatedRoute: routeRes.route,
+    layers: { hazards: true, terrain: true, roads: true, centers: true, route: true },
+  });
+
+  // 1. Verify ZERO Function.toString() calls in executable code and ZERO remote URLs
+  const htmlModuleSrc = fs.readFileSync(
+    new URL('../src/components/map3d/sharedCanvasRuntime.ts', import.meta.url),
+    'utf8'
+  );
+  const htmlModuleCodeOnly = htmlModuleSrc
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/\/\/[^\n]*/g, '');
+  assert.ok(
+    !/\.toString\(\)/.test(htmlModuleCodeOnly),
+    'Native 3D WebView builder executable code must NEVER rely on Function.toString()'
+  );
+
+  const nativeHtml = buildNative3DWebViewHtml(demoScene, demoScene.defaultCamera, null, 'orbit');
+  assert.ok(!/https?:\/\//i.test(nativeHtml), 'Native 3D WebView HTML must be 100% offline with zero remote URLs/CDNs');
+  const escapedScript = serializeSafeInlineJson({ label: '</script><img src=x onerror=1>' });
+  assert.ok(!escapedScript.includes('</script>'), 'Inline JSON serializer must escape </script>');
+
+  // 2. Execute BOTH TS canvas painter AND bundled static WebView JS runtime at 290x332 AND 344x418
+  const makeMockCtx = () =>
+    ({
+      fillStyle: '',
+      strokeStyle: '',
+      lineWidth: 1,
+      lineCap: 'butt',
+      lineJoin: 'miter',
+      font: '',
+      textAlign: 'left',
+      textBaseline: 'alphabetic',
+      createLinearGradient: () => ({ addColorStop: () => {} }),
+      fillRect: () => {},
+      save: () => {},
+      restore: () => {},
+      beginPath: () => {},
+      closePath: () => {},
+      moveTo: () => {},
+      lineTo: () => {},
+      quadraticCurveTo: () => {},
+      ellipse: () => {},
+      arc: () => {},
+      fill: () => {},
+      stroke: () => {},
+      setLineDash: () => {},
+      strokeText: () => {},
+      fillText: () => {},
+      measureText: (txt: string) => ({ width: String(txt).length * 6.5 }),
+    }) as unknown as CanvasRenderingContext2D;
+
+  // Execute static bundled JS string in isolated Node VM sandbox
+  const sandbox: Record<string, unknown> = { Math, Number, Object, Array, String };
+  vm.runInNewContext(
+    `${SHARED_3D_CANVAS_RUNTIME_JS}\nglobalThis.__exports = { projectPoint3D, paintPrepared3DScene, resolve3DHitTarget };`,
+    sandbox
+  );
+  const vmExports = sandbox.__exports as {
+    projectPoint3D: typeof projectPoint3DInline;
+    paintPrepared3DScene: (
+      ctx: CanvasRenderingContext2D,
+      w: number,
+      h: number,
+      scene: typeof demoScene,
+      cam: typeof demoScene.defaultCamera,
+      sel: string | null
+    ) => Scene3DTargets;
+    resolve3DHitTarget: typeof resolve3DHitTarget;
+  };
+
+  const viewports = [
+    { name: '290x332', w: 290, h: 332 },
+    { name: '344x418', w: 344, h: 418 },
+  ];
+
+  for (const vp of viewports) {
+    const sampleWorld = { x: 420, y: -310, z: 245 };
+    const tsProj = projectPoint3DInline(sampleWorld, demoScene.defaultCamera, vp.w, vp.h, demoScene.worldRadiusMeters);
+    const vmProj = vmExports.projectPoint3D(sampleWorld, demoScene.defaultCamera, vp.w, vp.h, demoScene.worldRadiusMeters);
+    assert.ok(Math.abs(tsProj.x - vmProj.x) < 1e-9 && Math.abs(tsProj.y - vmProj.y) < 1e-9, `TS/Native projection parity failed at ${vp.name}`);
+
+    // Verify Start pin and Recommended destination project inside viewport
+    assert.ok(demoScene.userPin, 'Demo scene must include Start pin');
+    const startP = projectPoint3DInline(demoScene.userPin.position, demoScene.defaultCamera, vp.w, vp.h, demoScene.worldRadiusMeters);
+    assert.ok(startP.valid && startP.x >= 8 && startP.x <= vp.w - 8 && startP.y >= 8 && startP.y <= vp.h - 8, `Start pin out of bounds at ${vp.name}`);
+
+    const recShelter = demoScene.shelters.find((s) => s.isRecommended);
+    assert.ok(recShelter, 'Demo scene must include recommended shelter');
+    const destP = projectPoint3DInline(recShelter.position, demoScene.defaultCamera, vp.w, vp.h, demoScene.worldRadiusMeters);
+    assert.ok(destP.valid && destP.x >= 8 && destP.x <= vp.w - 8 && destP.y >= 8 && destP.y <= vp.h - 8, `Destination shelter out of bounds at ${vp.name}`);
+
+    const tsTargets = paintPrepared3DScene(
+      makeMockCtx(),
+      vp.w,
+      vp.h,
+      demoScene,
+      demoScene.defaultCamera,
+      null,
+      projectPoint3DInline
+    );
+    const vmTargets = vmExports.paintPrepared3DScene(
+      makeMockCtx(),
+      vp.w,
+      vp.h,
+      demoScene,
+      demoScene.defaultCamera,
+      null
+    );
+
+    assert.equal(tsTargets.hazardTargets.length, 4, `All 4 demo hazards must render at ${vp.name}`);
+    assert.equal(vmTargets.hazardTargets.length, 4, `Native static JS runtime must render all 4 hazards at ${vp.name}`);
+    assert.equal(tsTargets.shelterTargets.length, vmTargets.shelterTargets.length, `Shelter target parity mismatch at ${vp.name}`);
+
+    // Verify exact parity, safe bounds, separation from Start pin & independent tappability of ALL 4 hazards
+    for (let i = 0; i < 4; i++) {
+      const tTs = tsTargets.hazardTargets[i];
+      const tVm = vmTargets.hazardTargets[i];
+      assert.equal(tTs.id, tVm.id);
+      assert.ok(Math.abs(tTs.mx - tVm.mx) < 1e-9 && Math.abs(tTs.my - tVm.my) < 1e-9);
+      assert.ok(tTs.mx >= 20 && tTs.mx <= vp.w - 56, `Hazard ${tTs.id} medallion X (${tTs.mx}) clear of edges & controls at ${vp.name}`);
+      assert.ok(tTs.my >= 54 && tTs.my <= vp.h - 22, `Hazard ${tTs.id} medallion Y (${tTs.my}) clear of mode switch & bottom at ${vp.name}`);
+
+      const distToStart = Math.hypot(tTs.mx - startP.x, tTs.my - startP.y);
+      assert.ok(distToStart >= 28, `Hazard ${tTs.id} medallion too close to Start pin (${distToStart.toFixed(1)}px) at ${vp.name}`);
+
+      const tsHit = resolve3DHitTarget(tTs.mx, tTs.my, tsTargets);
+      const vmHitRaw = vmExports.resolve3DHitTarget(tVm.mx, tVm.my, vmTargets);
+      const vmHit = vmHitRaw ? { type: vmHitRaw.type, id: vmHitRaw.id } : null;
+      assert.deepEqual(tsHit, { type: 'hazard', id: tTs.id }, `Web tap on ${tTs.id} failed at ${vp.name}`);
+      assert.deepEqual(vmHit, { type: 'hazard', id: tVm.id }, `Native tap on ${tVm.id} failed at ${vp.name}`);
+    }
+
+    for (let i = 0; i < tsTargets.hazardTargets.length; i++) {
+      for (let j = i + 1; j < tsTargets.hazardTargets.length; j++) {
+        const a = tsTargets.hazardTargets[i];
+        const b = tsTargets.hazardTargets[j];
+        const d = Math.hypot(a.mx - b.mx, a.my - b.my);
+        assert.ok(d >= 30, `Medallions ${a.id} and ${b.id} must be >= 30px apart at ${vp.name} (got ${d.toFixed(1)}px)`);
+      }
+    }
+  }
+  console.log('[PASS 15] Hermes-safe static JS runtime parity & independent 4-hazard phone tap targets verified (290x332 & 344x418)');
+}
+
+console.log('\nALL 15 CLIENT, ROUTING & 3D HAZARD MAP REGRESSION SUITES PASSED!');

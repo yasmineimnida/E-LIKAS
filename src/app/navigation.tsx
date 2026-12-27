@@ -8,7 +8,7 @@ import {
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { ELikasMap } from '../components/ELikasMap';
+import { InteractiveHazardMap } from '../components/InteractiveHazardMap';
 import { SafetyDisclaimerCard, SectionCard } from '../components/CommonUI';
 import { useELikas } from '../context/ELikasContext';
 import {
@@ -45,7 +45,11 @@ export default function EvacuationNavigationScreen() {
   const minH = touchMinHeight(prefs);
 
   return (
-    <ScrollView style={styles.page} contentContainerStyle={styles.content}>
+    <ScrollView
+      style={styles.page}
+      contentContainerStyle={styles.content}
+      showsVerticalScrollIndicator={false}
+    >
       {routeChangeAssessment && routeChangeAssessment.status !== 'unchanged' && (
         <TouchableOpacity
           style={styles.alertBanner}
@@ -86,21 +90,25 @@ export default function EvacuationNavigationScreen() {
         </SectionCard>
       ) : (
         <>
-          <View style={styles.mapFrame}>
-            <ELikasMap
-              userLocation={currentLocation}
-              userLocationLabel={currentLocation?.label}
-              roadNodes={roadNodes}
-              roadSegments={roadSegments}
-              hazards={hazards}
-              centers={centers}
-              calculatedRoute={routeOutcome.route}
-              layers={mapLayers}
-              isOffline={isEffectivelyOffline}
-              isDemoMode={dataSourceMode === 'demo'}
-              height={300}
-            />
-          </View>
+          <InteractiveHazardMap
+            userLocation={currentLocation}
+            userLocationLabel={currentLocation?.label}
+            roadNodes={roadNodes}
+            roadSegments={roadSegments}
+            hazards={hazards}
+            centers={centers}
+            calculatedRoute={routeOutcome.route}
+            layers={mapLayers}
+            isOffline={isEffectivelyOffline}
+            isDemoMode={dataSourceMode === 'demo'}
+            height={330}
+            defaultMode="3d"
+            accessibilityPrefs={prefs}
+            showAccessibleHazardList={hazards.length > 0}
+            onSelectCenter={(id) =>
+              router.push({ pathname: '/center/[id]', params: { id } })
+            }
+          />
 
           <SectionCard accessibilityPrefs={prefs} style={{ gap: 12 }}>
             <View style={styles.rowBetween}>
@@ -239,12 +247,6 @@ const styles = StyleSheet.create({
   },
   alertTitle: { color: '#FFFFFF', fontSize: 14, fontWeight: '700' },
   alertSub: { color: '#FEE2E2', fontSize: 12, marginTop: 2 },
-  mapFrame: {
-    borderRadius: RADIUS.lg,
-    overflow: 'hidden',
-    borderWidth: 1,
-    borderColor: COLORS.border,
-  },
   rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   rowGap: { flexDirection: 'row', alignItems: 'center', gap: 10, flexWrap: 'wrap' },
   kicker: { fontSize: 13, fontWeight: '600', color: COLORS.textMuted },

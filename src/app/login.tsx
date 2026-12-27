@@ -55,6 +55,7 @@ export default function LoginScreen() {
       style={styles.page}
       contentContainerStyle={styles.content}
       keyboardShouldPersistTaps="handled"
+      showsVerticalScrollIndicator={false}
     >
       <SectionCard style={styles.card}>
         <BrandWordmark size="sm" />

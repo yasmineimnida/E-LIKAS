@@ -10,7 +10,7 @@ import {
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { ELikasMap } from '../../components/ELikasMap';
+import { InteractiveHazardMap } from '../../components/InteractiveHazardMap';
 import { SafetyDisclaimerCard, SectionCard } from '../../components/CommonUI';
 import { useELikas } from '../../context/ELikasContext';
 import { BARANGAY_REFERENCE_POINTS } from '../../data/camarinesNorteReference';
@@ -43,9 +43,9 @@ const LAYER_CHIPS: { key: keyof MapLayerVisibility; label: string }[] = [
 ];
 
 /**
- * Screen 6: Interactive Evacuation Map
- * Deterministic hazard-avoiding graph routing with separate optional AI summary,
- * honest GPS/coverage handling, and a clean sample route-update preview in demo mode.
+ * Screen 6: Interactive 3D/2D Evacuation Map
+ * Opens prominently with the interactive 3D elevation & hazard relief map at the top,
+ * compact 3D/2D switcher, tappable hazard inspection, and controls cleanly placed below.
  */
 export default function InteractiveMapScreen() {
   const router = useRouter();
@@ -89,8 +89,9 @@ export default function InteractiveMapScreen() {
     <ScrollView
       style={styles.page}
       contentContainerStyle={[styles.content, isWide && styles.contentWide]}
+      showsVerticalScrollIndicator={false}
     >
-      {/* Route Update Alert Banner */}
+      {/* Route Update Alert Banner (urgent only) */}
       {routeChangeAssessment && routeChangeAssessment.status !== 'unchanged' && (
         <TouchableOpacity
           style={styles.recalcAlert}
@@ -112,62 +113,46 @@ export default function InteractiveMapScreen() {
         </TouchableOpacity>
       )}
 
-      {/* Disaster Context Selector */}
-      <SectionCard accessibilityPrefs={prefs} style={styles.contextCard}>
-        <View style={styles.rowBetween}>
-          <Text style={[styles.sectionTitle, { fontSize: scaledFont(14, prefs) }]}>
-            Hazard scenario
-          </Text>
-          {dataSourceMode === 'demo' && activeRoute && (
-            <TouchableOpacity
-              style={styles.previewBtn}
-              onPress={simulateDemoRouteHazard}
-            >
-              <Ionicons name="git-branch-outline" size={15} color={COLORS.primaryDark} />
-              <Text style={styles.previewBtnText}>Preview route update</Text>
-            </TouchableOpacity>
-          )}
-        </View>
-
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.pillRow}
-        >
-          {DISASTER_OPTIONS.map((type) => {
-            const meta = DISASTER_META[type];
-            const active = type === activeDisasterType;
-            return (
-              <TouchableOpacity
-                key={type}
-                style={[styles.pill, active && styles.pillActive]}
-                onPress={() => {
-                  setPreferredCenterId(null);
-                  setActiveDisasterType(type);
-                }}
-              >
-                <Text style={[styles.pillText, active && styles.pillTextActive]}>
-                  {meta.label}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
-        </ScrollView>
-
-        <Text style={styles.guidanceText}>{disasterMeta.guidance}</Text>
-      </SectionCard>
-
       <View style={[styles.split, isWide && styles.splitWide]}>
-        {/* Left: Interactive Map & Origin Controls */}
+        {/* Left / Top: Prominent 3D Hazard Map first, then Origin, Layers & Hazard Scenario Controls below */}
         <View style={isWide ? styles.mapColWide : styles.mapCol}>
-          <View style={styles.toolbar}>
+          <InteractiveHazardMap
+            userLocation={currentLocation}
+            userLocationLabel={currentLocation?.label}
+            roadNodes={roadNodes}
+            roadSegments={roadSegments}
+            hazards={hazards}
+            centers={centers}
+            calculatedRoute={activeRoute}
+            layers={mapLayers}
+            isOffline={isEffectivelyOffline}
+            isDemoMode={dataSourceMode === 'demo'}
+            height={isWide ? 520 : 370}
+            defaultMode="3d"
+            accessibilityPrefs={prefs}
+            onSelectCenter={(id) => setPreferredCenterId(id)}
+            onMapClickLocation={(pt) =>
+              setManualReferenceLocation(
+                pt,
+                dataSourceMode === 'demo'
+                  ? 'Map pin (Sample origin)'
+                  : 'Map planning pin'
+              )
+            }
+          />
+
+          {/* Origin & Layer Controls below the prominent map */}
+          <SectionCard accessibilityPrefs={prefs} style={styles.controlsCard}>
             <View style={styles.rowGap}>
-              <TouchableOpacity style={styles.toolBtn} onPress={requestDeviceGps}>
+              <TouchableOpacity
+                style={[styles.toolBtn, { minHeight: Math.max(44, minH - 4) }]}
+                onPress={requestDeviceGps}
+              >
                 <Ionicons name="locate-outline" size={16} color={COLORS.primary} />
                 <Text style={styles.toolBtnText}>Use GPS</Text>
               </TouchableOpacity>
               <TouchableOpacity
-                style={styles.toolBtn}
+                style={[styles.toolBtn, { minHeight: Math.max(44, minH - 4) }]}
                 onPress={() => setShowManualPicker((v) => !v)}
               >
                 <Ionicons name="pin-outline" size={16} color={COLORS.textPrimary} />
@@ -176,7 +161,10 @@ export default function InteractiveMapScreen() {
                 </Text>
               </TouchableOpacity>
               {currentLocation && (
-                <TouchableOpacity style={styles.toolBtn} onPress={clearLocationFix}>
+                <TouchableOpacity
+                  style={[styles.toolBtn, { minHeight: Math.max(44, minH - 4) }]}
+                  onPress={clearLocationFix}
+                >
                   <Ionicons name="close-outline" size={16} color={COLORS.textSecondary} />
                   <Text style={styles.toolBtnText}>Clear</Text>
                 </TouchableOpacity>
@@ -205,58 +193,82 @@ export default function InteractiveMapScreen() {
                 </TouchableOpacity>
               ))}
             </ScrollView>
-          </View>
 
-          {showManualPicker && (
-            <SectionCard style={styles.pickerCard}>
-              <Text style={styles.pickerNote}>
-                Choose a starting point (or tap anywhere on the map). Manual pins are for route planning only and are never shared as live GPS.
+            {showManualPicker && (
+              <View style={styles.pickerWrap}>
+                <Text style={styles.pickerNote}>
+                  Choose a starting point below (or switch to 2D to tap anywhere on the map). Manual pins are for route planning only and are never shared as live GPS.
+                </Text>
+                <View style={styles.pickerGrid}>
+                  {BARANGAY_REFERENCE_POINTS.map((p) => (
+                    <TouchableOpacity
+                      key={p.id}
+                      style={styles.pickerItem}
+                      onPress={() => {
+                        setManualReferenceLocation(
+                          { lat: p.lat, lng: p.lng },
+                          dataSourceMode === 'demo'
+                            ? `${p.label} (Sample origin)`
+                            : p.label
+                        );
+                        setShowManualPicker(false);
+                      }}
+                    >
+                      <Text style={styles.pickerTitle}>{p.label}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              </View>
+            )}
+          </SectionCard>
+
+          {/* Hazard Scenario Selector */}
+          <SectionCard accessibilityPrefs={prefs} style={styles.contextCard}>
+            <View style={styles.rowBetween}>
+              <Text style={[styles.sectionTitle, { fontSize: scaledFont(14, prefs) }]}>
+                Hazard scenario
               </Text>
-              <View style={styles.pickerGrid}>
-                {BARANGAY_REFERENCE_POINTS.map((p) => (
+              {dataSourceMode === 'demo' && activeRoute && (
+                <TouchableOpacity
+                  style={styles.previewBtn}
+                  onPress={simulateDemoRouteHazard}
+                >
+                  <Ionicons name="git-branch-outline" size={15} color={COLORS.primaryDark} />
+                  <Text style={styles.previewBtnText}>Preview route update</Text>
+                </TouchableOpacity>
+              )}
+            </View>
+
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.pillRow}
+            >
+              {DISASTER_OPTIONS.map((type) => {
+                const meta = DISASTER_META[type];
+                const active = type === activeDisasterType;
+                return (
                   <TouchableOpacity
-                    key={p.id}
-                    style={styles.pickerItem}
+                    key={type}
+                    style={[styles.pill, active && styles.pillActive]}
                     onPress={() => {
-                      setManualReferenceLocation(
-                        { lat: p.lat, lng: p.lng },
-                        dataSourceMode === 'demo' ? `${p.label} (Sample origin)` : p.label
-                      );
-                      setShowManualPicker(false);
+                      setPreferredCenterId(null);
+                      setActiveDisasterType(type);
                     }}
                   >
-                    <Text style={styles.pickerTitle}>{p.label}</Text>
+                    <Text style={[styles.pillText, active && styles.pillTextActive]}>
+                      {meta.label}
+                    </Text>
                   </TouchableOpacity>
-                ))}
-              </View>
-            </SectionCard>
-          )}
+                );
+              })}
+            </ScrollView>
 
-          <View style={styles.mapFrame}>
-            <ELikasMap
-              userLocation={currentLocation}
-              userLocationLabel={currentLocation?.label}
-              roadNodes={roadNodes}
-              roadSegments={roadSegments}
-              hazards={hazards}
-              centers={centers}
-              calculatedRoute={activeRoute}
-              layers={mapLayers}
-              isOffline={isEffectivelyOffline}
-              isDemoMode={dataSourceMode === 'demo'}
-              height={isWide ? 520 : 340}
-              onSelectCenter={(id) => setPreferredCenterId(id)}
-              onMapClickLocation={(pt) =>
-                setManualReferenceLocation(
-                  pt,
-                  dataSourceMode === 'demo' ? 'Map pin (Sample origin)' : 'Map planning pin'
-                )
-              }
-            />
-          </View>
+            <Text style={styles.guidanceText}>{disasterMeta.guidance}</Text>
+          </SectionCard>
         </View>
 
-        {/* Right: Deterministic Route Details + Optional AI Interpretation */}
+        {/* Right / Bottom: Deterministic Route Details + Optional AI Interpretation */}
         <View style={isWide ? styles.detailColWide : styles.detailCol}>
           {routeOutcome.status === 'route_found' ? (
             <SectionCard accessibilityPrefs={prefs} style={{ gap: 12 }}>
@@ -469,6 +481,7 @@ const styles = StyleSheet.create({
   recalcTitle: { color: '#FFFFFF', fontSize: 14, fontWeight: '700' },
   recalcSub: { color: '#FEE2E2', fontSize: 12, marginTop: 2, lineHeight: 17 },
 
+  controlsCard: { padding: 14, gap: 10 },
   contextCard: { padding: 16, gap: 10 },
   rowBetween: {
     flexDirection: 'row',
@@ -508,18 +521,16 @@ const styles = StyleSheet.create({
 
   split: { gap: 14 },
   splitWide: { flexDirection: 'row', alignItems: 'flex-start', gap: 18 },
-  mapCol: { gap: 10 },
-  mapColWide: { flex: 1.3, gap: 10 },
+  mapCol: { gap: 12 },
+  mapColWide: { flex: 1.32, gap: 12 },
   detailCol: { gap: 14 },
-  detailColWide: { flex: 0.95, gap: 14 },
+  detailColWide: { flex: 0.92, gap: 14 },
 
-  toolbar: { gap: 8 },
   toolBtn: {
-    minHeight: 40,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: COLORS.surface,
+    backgroundColor: COLORS.surfaceMuted,
     borderWidth: 1,
     borderColor: COLORS.border,
     paddingHorizontal: 12,
@@ -529,7 +540,7 @@ const styles = StyleSheet.create({
 
   layerRow: { gap: 6 },
   layerChip: {
-    minHeight: 34,
+    minHeight: 36,
     paddingHorizontal: 12,
     borderRadius: RADIUS.pill,
     backgroundColor: COLORS.surface,
@@ -541,7 +552,12 @@ const styles = StyleSheet.create({
   layerText: { fontSize: 12, fontWeight: '600', color: COLORS.textSecondary },
   layerTextOn: { color: COLORS.primaryDark },
 
-  pickerCard: { padding: 14, gap: 10 },
+  pickerWrap: {
+    borderTopWidth: 1,
+    borderTopColor: COLORS.border,
+    paddingTop: 10,
+    gap: 10,
+  },
   pickerNote: { fontSize: 13, color: COLORS.textSecondary, lineHeight: 18 },
   pickerGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   pickerItem: {
@@ -557,14 +573,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   pickerTitle: { fontSize: 13, fontWeight: '600', color: COLORS.textPrimary },
-
-  mapFrame: {
-    borderRadius: RADIUS.lg,
-    overflow: 'hidden',
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    backgroundColor: COLORS.surface,
-  },
 
   subtleKicker: { fontSize: 13, fontWeight: '600', color: COLORS.textMuted },
   riskRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },

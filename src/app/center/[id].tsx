@@ -59,7 +59,11 @@ export default function EvacuationCenterDetailsScreen() {
   ];
 
   return (
-    <ScrollView style={styles.page} contentContainerStyle={styles.content}>
+    <ScrollView
+      style={styles.page}
+      contentContainerStyle={styles.content}
+      showsVerticalScrollIndicator={false}
+    >
       <SectionCard accessibilityPrefs={prefs} style={{ gap: 14 }}>
         <View style={styles.rowBetween}>
           <Badge label={st.label} color={st.color} bg={st.bg} large={prefs.largeText} />

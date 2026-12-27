@@ -52,7 +52,11 @@ export default function EmergencyDirectoryScreen() {
   }, [hotlines, category, search]);
 
   return (
-    <ScrollView style={styles.page} contentContainerStyle={styles.content}>
+    <ScrollView
+      style={styles.page}
+      contentContainerStyle={styles.content}
+      showsVerticalScrollIndicator={false}
+    >
       <SectionCard accessibilityPrefs={prefs} style={{ gap: 12, padding: 16 }}>
         <View style={styles.rowBetween}>
           <Text style={[styles.subLead, { fontSize: scaledFont(13, prefs) }]}>
